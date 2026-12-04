@@ -17,4 +17,12 @@ import java.util.Optional;
 public interface ExchangeRates {
 
     Optional<BigDecimal> rate(Currency from, Currency to);
+
+    /**
+     * Monotonic version of this set of rates (ADR-0005 rev 3, issue 3): increased with every rates change and
+     * stored with each priced offer, so outdated rows can be re-priced. {@code 0} means "unversioned".
+     */
+    default long version() {
+        return 0;
+    }
 }

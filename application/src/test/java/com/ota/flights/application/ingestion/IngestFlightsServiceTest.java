@@ -3,6 +3,7 @@ package com.ota.flights.application.ingestion;
 import com.ota.flights.application.fakes.InMemoryFlightOfferRepository;
 import com.ota.flights.application.fakes.InMemoryIdempotency;
 import com.ota.flights.application.fakes.InMemoryProviderOfferRepository;
+import com.ota.flights.application.fakes.InMemoryProviderSnapshots;
 import com.ota.flights.application.fakes.InMemorySearchCache;
 import com.ota.flights.application.fakes.Recorders;
 import com.ota.flights.application.port.in.IngestResult;
@@ -20,6 +21,7 @@ import org.junit.jupiter.api.Nested;
 import org.junit.jupiter.api.Test;
 
 import java.time.Duration;
+import java.time.Instant;
 import java.util.List;
 import java.util.UUID;
 
@@ -51,6 +53,7 @@ class IngestFlightsServiceTest {
     private InMemorySearchCache cache;
     private Recorders.Changes changes;
     private Recorders.DirectUnitOfWork unitOfWork;
+    private InMemoryProviderSnapshots snapshots;
     private IngestFlightsService service;
 
     @BeforeEach
@@ -61,12 +64,17 @@ class IngestFlightsServiceTest {
         cache = new InMemorySearchCache();
         changes = new Recorders.Changes();
         unitOfWork = new Recorders.DirectUnitOfWork();
-        service = new IngestFlightsService(aggregation(), providerOffers, flightOffers, idempotency.processed,
-                idempotency.guard, unitOfWork, cache, changes, CLOCK, IdempotencySettings.defaults());
+        snapshots = new InMemoryProviderSnapshots();
+        service = new IngestFlightsService(aggregation(), providerOffers, flightOffers, snapshots, idempotency.processed,
+                idempotency.guard, unitOfWork, cache, changes, CLOCK, IdempotencySettings.defaults(), QuoteFreshness.defaults());
     }
 
     private static OfferBatch batch(ProviderId provider, ProviderOffer... offers) {
-        return new OfferBatch(UUID.randomUUID(), null, provider, "corr-1", List.of(offers), CLOCK.instant());
+        return batchAt(CLOCK.instant(), provider, offers.length == 0 ? MAD_BCN : RouteKey.of(offers[0]), offers);
+    }
+
+    private static OfferBatch batchAt(Instant fetchedAt, ProviderId provider, RouteKey route, ProviderOffer... offers) {
+        return new OfferBatch(UUID.randomUUID(), null, provider, route, "corr-1", List.of(offers), fetchedAt);
     }
 
     private FlightOffer onlyFlightOffer() {
@@ -92,6 +100,8 @@ class IngestFlightsServiceTest {
             assertThat(changes.all).singleElement().satisfies(c -> {
                 assertThat(c.type()).isEqualTo(OfferChange.Type.CREATED);
                 assertThat(c.newPrice()).isEqualTo(eur("105.00"));
+                assertThat(c.firstDepartureAt())
+                        .isEqualTo(onlyFlightOffer().itinerary().legs().getFirst().departure().toInstant());
             });
             assertThat(cache.evicted).containsExactly(MAD_BCN);
             assertThat(idempotency.processed.ids).containsExactly(b.eventId());
@@ -214,7 +224,6 @@ class IngestFlightsServiceTest {
             ProviderOffer quote = offer(ALPHA, "A1", madBcn(), eur("100"));
             service.ingest(batch(ALPHA, quote));
 
-            assertThat(providerOffers.calls.getFirst()).isEqualTo("lock");
             assertThat(providerOffers.calls.indexOf("lock")).isLessThan(providerOffers.calls.indexOf("findByGroupKeys"));
             assertThat(providerOffers.lockCalls).containsExactly(List.of(quote.groupKey()));
         }
@@ -230,7 +239,8 @@ class IngestFlightsServiceTest {
 
             service.ingest(batch(ALPHA, after));
 
-            assertThat(providerOffers.lockCalls).containsExactly(List.of(after.groupKey()), List.of(before.groupKey()));
+            // both groups in one call: the adapter sorts them, so concurrent callers cannot deadlock
+            assertThat(providerOffers.lockCalls).containsExactly(List.of(after.groupKey(), before.groupKey()));
             assertThat(providerOffers.calls.lastIndexOf("lock")).isLessThan(providerOffers.calls.indexOf("findByGroupKeys"));
         }
 
@@ -240,6 +250,138 @@ class IngestFlightsServiceTest {
             OfferBatch b = batch(ALPHA);
             assertThat(service.ingest(b).status()).isEqualTo(IngestResult.Status.PROCESSED);
             assertThat(service.ingest(b).status()).isEqualTo(IngestResult.Status.DUPLICATE);
+        }
+    }
+
+    @Nested
+    @DisplayName("offer lifecycle: snapshots, withdrawal, versions (ADR-0005 rev 3)")
+    class Lifecycle {
+
+        private final Instant t1 = CLOCK.instant().minus(Duration.ofHours(2));
+        private final Instant t2 = CLOCK.instant().minus(Duration.ofHours(1));
+
+        @Test
+        @DisplayName("a newer snapshot without a quote withdraws it; its group is recomputed and the offer removed")
+        void withdrawal() {
+            ProviderOffer a1 = offer(ALPHA, "A1", madBcn(), eur("100"));
+            ProviderOffer a2 = offer(ALPHA, "A2", madBcn("VY", "1001", 60), eur("70"));
+            service.ingest(batchAt(t1, ALPHA, MAD_BCN, a1, a2));
+            assertThat(flightOffers.rows).hasSize(2);
+
+            IngestResult result = service.ingest(batchAt(t2, ALPHA, MAD_BCN, a1));
+
+            assertThat(result.withdrawn()).isEqualTo(1);
+            assertThat(result.removed()).isEqualTo(1);
+            assertThat(providerOffers.rows).containsOnlyKeys(com.ota.flights.application.port.out.ProviderOfferKey.of(a1));
+            assertThat(onlyFlightOffer().selectedOffer()).isEqualTo(a1);
+            assertThat(changes.all).anyMatch(c -> c.type() == OfferChange.Type.REMOVED);
+        }
+
+        @Test
+        @DisplayName("withdrawing one provider's quote falls back to another provider's quote in the same group")
+        void withdrawalFallsBack() {
+            service.ingest(batchAt(t1, ALPHA, MAD_BCN, offer(ALPHA, "A1", madBcn(), eur("80"))));
+            service.ingest(batchAt(t1, GAMMA, MAD_BCN, offer(GAMMA, "G1", madBcn(), eur("100"))));
+
+            IngestResult result = service.ingest(batchAt(t2, ALPHA, MAD_BCN)); // Alpha: "no flights" now
+
+            assertThat(result.withdrawn()).isEqualTo(1);
+            assertThat(onlyFlightOffer().selectedOffer().provider()).isEqualTo(GAMMA);
+            assertThat(onlyFlightOffer().offerCount()).isEqualTo(1);
+        }
+
+        @Test
+        @DisplayName("withdrawal is scoped to the batch's provider and route: other providers and routes are kept")
+        void withdrawalScope() {
+            service.ingest(batchAt(t1, ALPHA, MAD_BCN, offer(ALPHA, "A1", madBcn(), eur("80"))));
+            service.ingest(batchAt(t1, ALPHA, RouteKey.of(offer(ALPHA, "A9", madJfk(), eur("1"))),
+                    offer(ALPHA, "A9", madJfk(), eur("300"))));
+            service.ingest(batchAt(t1, BETA, MAD_BCN, offer(BETA, "B1", madBcn(), usd("100"))));
+
+            service.ingest(batchAt(t2, ALPHA, MAD_BCN));
+
+            assertThat(providerOffers.rows.values()).extracting(o -> o.providerOfferId())
+                    .containsExactlyInAnyOrder("A9", "B1");
+        }
+
+        @Test
+        @DisplayName("the groups of withdrawal candidates are locked before any group is read")
+        void withdrawalLocksFirst() {
+            ProviderOffer a1 = offer(ALPHA, "A1", madBcn(), eur("80"));
+            service.ingest(batchAt(t1, ALPHA, MAD_BCN, a1));
+            providerOffers.calls.clear();
+            providerOffers.lockCalls.clear();
+
+            service.ingest(batchAt(t2, ALPHA, MAD_BCN));
+
+            assertThat(providerOffers.lockCalls).containsExactly(List.of(a1.groupKey()));
+            assertThat(providerOffers.calls.indexOf("lock")).isLessThan(providerOffers.calls.indexOf("withdrawLocked"))
+                    .isLessThan(providerOffers.calls.indexOf("findByGroupKeys"));
+        }
+
+        @Test
+        @DisplayName("an older snapshot (replay or delayed batch) is STALE: nothing is resurrected or changed")
+        void olderSnapshotIsStale() {
+            ProviderOffer a1 = offer(ALPHA, "A1", madBcn(), eur("80"));
+            service.ingest(batchAt(t1, ALPHA, MAD_BCN, a1));
+            service.ingest(batchAt(t2, ALPHA, MAD_BCN)); // withdraws A1
+            changes.all.clear();
+
+            OfferBatch replay = batchAt(t1, ALPHA, MAD_BCN, a1);
+            IngestResult result = service.ingest(replay);
+
+            assertThat(result.status()).isEqualTo(IngestResult.Status.STALE);
+            assertThat(providerOffers.rows).isEmpty();
+            assertThat(flightOffers.rows).isEmpty();
+            assertThat(changes.all).isEmpty();
+            assertThat(idempotency.processed.ids).contains(replay.eventId());
+            assertThat(service.ingest(replay).status()).isEqualTo(IngestResult.Status.DUPLICATE);
+        }
+
+        @Test
+        @DisplayName("a batch older than the maximum quote age is STALE")
+        void tooOld() {
+            OfferBatch old = batchAt(CLOCK.instant().minus(Duration.ofHours(7)), ALPHA, MAD_BCN,
+                    offer(ALPHA, "A1", madBcn(), eur("80")));
+
+            assertThat(service.ingest(old).status()).isEqualTo(IngestResult.Status.STALE);
+            assertThat(providerOffers.rows).isEmpty();
+            assertThat(snapshots.marks).isEmpty();
+        }
+
+        @Test
+        @DisplayName("snapshots with the same fetch time are both applied")
+        void sameInstant() {
+            service.ingest(batchAt(t1, ALPHA, MAD_BCN, offer(ALPHA, "A1", madBcn(), eur("80"))));
+            IngestResult second = service.ingest(batchAt(t1, ALPHA, MAD_BCN, offer(ALPHA, "A1", madBcn(), eur("75"))));
+
+            assertThat(second.status()).isEqualTo(IngestResult.Status.PROCESSED);
+            assertThat(onlyFlightOffer().basePrice()).isEqualTo(eur("75"));
+        }
+
+        @Test
+        @DisplayName("version guard: a batch quote older than the stored one (moved between routes) is ignored, not written")
+        void quoteVersionGuard() {
+            ProviderOffer newer = offer(ALPHA, "A1", madJfk(), eur("300"));
+            providerOffers.store(newer, t2);
+            ProviderOffer older = offer(ALPHA, "A1", madBcn(), eur("10"));
+
+            IngestResult result = service.ingest(batchAt(t1, ALPHA, MAD_BCN, older));
+
+            assertThat(result.status()).isEqualTo(IngestResult.Status.PROCESSED);
+            assertThat(result.staleQuotes()).isEqualTo(1);
+            assertThat(providerOffers.rows.values()).containsExactly(newer);
+            assertThat(providerOffers.fetchedAt.values()).containsExactly(t2);
+            assertThat(flightOffers.rows.values()).noneMatch(o -> o.itinerary().equals(madBcn()));
+        }
+
+        @Test
+        @DisplayName("quotes are stored with the batch's fetch time and offers with the rates version")
+        void versionsRecorded() {
+            service.ingest(batchAt(t1, ALPHA, MAD_BCN, offer(ALPHA, "A1", madBcn(), eur("80"))));
+
+            assertThat(providerOffers.fetchedAt.values()).containsExactly(t1);
+            assertThat(flightOffers.ratesVersions.values()).containsExactly(0L);
         }
     }
 

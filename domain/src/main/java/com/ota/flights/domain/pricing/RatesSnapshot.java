@@ -16,13 +16,21 @@ public final class RatesSnapshot implements ExchangeRates {
 
     private final ExchangeRates source;
     private final Map<String, Optional<BigDecimal>> frozen = new HashMap<>();
+    private final long version;
 
     private RatesSnapshot(ExchangeRates source) {
         this.source = Objects.requireNonNull(source, "source");
+        this.version = source.version();
     }
 
     public static RatesSnapshot of(ExchangeRates source) {
         return source instanceof RatesSnapshot snapshot ? snapshot : new RatesSnapshot(source);
+    }
+
+    /** The version of the source when the snapshot was taken; it never changes during the run. */
+    @Override
+    public long version() {
+        return version;
     }
 
     @Override

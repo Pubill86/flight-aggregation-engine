@@ -9,7 +9,8 @@ import java.time.Duration;
  * <p>
  * The reservation TTL must exceed the longest expected ingestion transaction. Adapters should store an owner
  * token so that {@code complete}/{@code release} never act on a reservation another caller acquired after
- * expiry (phase 3).
+ * expiry. A caller is a thread: {@code tryAcquire} and the matching {@code complete} or {@code release} run on
+ * the same thread (as {@code IngestFlightsService} does), so two threads of one instance are distinct callers.
  */
 public interface IdempotencyGuard {
 

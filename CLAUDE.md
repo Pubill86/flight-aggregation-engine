@@ -43,4 +43,9 @@ bootstrap/infrastructure  ──►  application  ──►  domain
 mvn -q verify                 # build + all tests
 mvn -pl domain test           # domain unit tests only
 mvn -pl mock-providers spring-boot:run   # provider mocks on :8090
+mvn -pl infrastructure spring-boot:run -Dspring-boot.run.profiles=local   # the app (needs PostgreSQL, Redis, Kafka)
 ```
+- `*IT` classes (failsafe, `mvn verify`) use Testcontainers: Docker must be running.
+  The system ITs give each test class its own database and Redis db.
+- `flights.pipeline.mode`: `kafka` (default) or `in-process` (no broker).
+- `flights.cursor-secret` is required; the `local` profile supplies a development value.

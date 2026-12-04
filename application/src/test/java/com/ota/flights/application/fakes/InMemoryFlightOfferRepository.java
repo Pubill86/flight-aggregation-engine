@@ -18,6 +18,7 @@ public class InMemoryFlightOfferRepository implements FlightOfferRepository {
     public final Map<FlightOfferId, FlightOffer> rows = new LinkedHashMap<>();
     public int searchCalls;
     public int upsertCalls;
+    public final Map<FlightOfferId, Long> ratesVersions = new LinkedHashMap<>();
 
     @Override
     public List<FlightOffer> search(SearchCriteria criteria, Instant departingAfter, int limit) {
@@ -42,14 +43,38 @@ public class InMemoryFlightOfferRepository implements FlightOfferRepository {
     }
 
     @Override
-    public void upsertAll(Collection<FlightOffer> offers) {
+    public void upsertAll(Collection<FlightOffer> offers, long ratesVersion) {
         upsertCalls++;
-        offers.forEach(o -> rows.put(o.id(), o));
+        offers.forEach(o -> {
+            rows.put(o.id(), o);
+            ratesVersions.put(o.id(), ratesVersion);
+        });
     }
 
     @Override
     public void deleteByIds(Collection<FlightOfferId> ids) {
-        ids.forEach(rows::remove);
+        ids.forEach(id -> {
+            rows.remove(id);
+            ratesVersions.remove(id);
+        });
+    }
+
+    @Override
+    public void stampRatesVersion(Collection<FlightOfferId> ids, long ratesVersion) {
+        ids.forEach(id -> {
+            if (rows.containsKey(id)) {
+                ratesVersions.put(id, ratesVersion);
+            }
+        });
+    }
+
+    @Override
+    public List<FlightOfferId> findIdsToReprice(long belowVersion, FlightOfferId afterId, int limit) {
+        return rows.keySet().stream()
+                .filter(id -> ratesVersions.getOrDefault(id, 0L) < belowVersion)
+                .sorted(java.util.Comparator.comparing(FlightOfferId::toString))
+                .filter(id -> afterId == null || id.toString().compareTo(afterId.toString()) > 0)
+                .limit(limit).toList();
     }
 
     public void add(FlightOffer... offers) {

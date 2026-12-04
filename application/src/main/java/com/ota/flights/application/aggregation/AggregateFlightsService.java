@@ -11,6 +11,7 @@ import com.ota.flights.application.port.out.AggregationJobRepository;
 import com.ota.flights.application.port.out.ProviderQuery;
 import com.ota.flights.application.port.out.ProviderResponse;
 import com.ota.flights.application.port.out.RawOfferPublisher;
+import com.ota.flights.application.port.out.RouteKey;
 
 import java.time.Clock;
 import java.time.LocalDate;
@@ -58,7 +59,8 @@ public final class AggregateFlightsService implements AggregateFlightsUseCase {
     public AggregationJob start(AggregationRequest request) {
         validate(request);
         AggregationJob job = AggregationJob.pending(ids.get(), request, clock.instant());
-        record(job);
+        jobs.save(job);
+        announce(job);
         try {
             executor.execute(() -> run(job));
         } catch (RejectedExecutionException e) {
@@ -93,17 +95,26 @@ public final class AggregateFlightsService implements AggregateFlightsUseCase {
         }
     }
 
-    /** Publishes each successful, non-empty response; a provider whose batch cannot be handed over is FAILED. */
+    /**
+     * Publishes each successful response as one complete snapshot for the route, empty ones included ("no
+     * flights" withdraws that provider's quotes, ADR-0005 rev 3). Failed or timed-out providers publish
+     * nothing, so their quotes are kept until they expire. A provider whose batch cannot be handed over is FAILED.
+     */
     private List<ProviderOutcome> publish(AggregationJob job, FanOutResult result) {
+        var request = job.request();
+        RouteKey route = new RouteKey(request.origin(), request.destination(), request.departureDate());
         Map<com.ota.flights.domain.model.ProviderId, ProviderOutcome> outcomes = new LinkedHashMap<>();
         result.outcomes().forEach(o -> outcomes.put(o.provider(), o));
         for (var entry : result.responses().entrySet()) {
             ProviderResponse response = entry.getValue();
-            if (response.offers().isEmpty()) {
-                continue;
+            // Adapters must drop off-route offers, so one adapter bug cannot fail the whole job
+            var onRoute = response.offers().stream().filter(o -> RouteKey.of(o).equals(route)).toList();
+            if (onRoute.size() != response.offers().size()) {
+                LOG.warning(() -> entry.getKey() + " returned " + (response.offers().size() - onRoute.size())
+                        + " offers off route " + route.asKey() + " for job " + job.id() + "; dropped");
             }
-            var batch = new OfferBatch(ids.get(), job.id(), entry.getKey(), job.id().toString(), response.offers(),
-                    clock.instant());
+            var batch = new OfferBatch(ids.get(), job.id(), entry.getKey(), route, job.id().toString(),
+                    onRoute, clock.instant());
             try {
                 publisher.publish(batch);
             } catch (RuntimeException e) {
@@ -116,9 +127,20 @@ public final class AggregateFlightsService implements AggregateFlightsUseCase {
         return new ArrayList<>(outcomes.values());
     }
 
-    /** Persists the job and notifies subscribers; notification is best effort. */
+    /**
+     * Persists a state transition with compare-and-set (ADR-0005 rev 3, issue 6) and notifies subscribers. If the
+     * abandoned-job sweeper already failed the job, this write is ignored and nobody is notified.
+     */
     private void record(AggregationJob job) {
-        jobs.save(job);
+        if (jobs.saveIfUnfinished(job)) {
+            announce(job);
+        } else {
+            LOG.warning(() -> "job " + job.id() + " was already finished (abandoned?); ignoring transition to " + job.status());
+        }
+    }
+
+    /** Best effort. */
+    private void announce(AggregationJob job) {
         try {
             notifier.jobUpdated(job);
         } catch (RuntimeException e) {

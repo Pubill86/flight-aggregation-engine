@@ -175,4 +175,13 @@ class FlightAggregationServiceTest {
         });
         assertThat(result.stats().duplicatesCollapsed()).isEqualTo(25_000);
     }
+
+    @Test
+    @DisplayName("the result carries the version of the rates snapshot that priced it")
+    void ratesVersion() {
+        var versioned = FlightAggregationService.create(ValidationPolicy.defaults(), PricingPolicy.defaults(EUR),
+                new FixedExchangeRates(EUR, Map.of(USD, new BigDecimal("0.90")), 3), CLOCK);
+        assertThat(versioned.aggregate(List.of()).ratesVersion()).isEqualTo(3);
+        assertThat(service.aggregate(List.of()).ratesVersion()).isZero();
+    }
 }

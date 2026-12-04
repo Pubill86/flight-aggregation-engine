@@ -13,11 +13,12 @@ import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Objects;
+import java.util.concurrent.CancellationException;
 import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.CompletionException;
+import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.ExecutionException;
-import java.util.concurrent.TimeUnit;
-import java.util.concurrent.TimeoutException;
+import java.util.function.LongSupplier;
 
 /**
  * Queries every provider concurrently and waits until all have answered or the overall deadline expires
@@ -28,10 +29,22 @@ public final class ProviderFanOut {
 
     private final List<FlightProviderPort> providers;
     private final Duration deadline;
+    private final DeadlineTimer timer;
+    private final LongSupplier nanoTime;
 
     public ProviderFanOut(List<FlightProviderPort> providers, Duration deadline) {
+        this(providers, deadline, DeadlineTimer.system(), System::nanoTime);
+    }
+
+    /**
+     * @param timer    completes a future when the deadline has elapsed
+     * @param nanoTime monotonic ticker used to measure per-provider latency
+     */
+    public ProviderFanOut(List<FlightProviderPort> providers, Duration deadline, DeadlineTimer timer, LongSupplier nanoTime) {
         this.providers = List.copyOf(Objects.requireNonNull(providers, "providers"));
         this.deadline = Objects.requireNonNull(deadline, "deadline");
+        this.timer = Objects.requireNonNull(timer, "timer");
+        this.nanoTime = Objects.requireNonNull(nanoTime, "nanoTime");
         if (this.providers.isEmpty()) {
             throw new IllegalArgumentException("at least one provider is required");
         }
@@ -46,29 +59,36 @@ public final class ProviderFanOut {
         }
     }
 
+    public Duration deadline() {
+        return deadline;
+    }
+
     public FanOutResult fetch(ProviderQuery query) {
         Objects.requireNonNull(query, "query");
-        long start = System.nanoTime();
+        long start = nanoTime.getAsLong();
         Map<FlightProviderPort, CompletableFuture<ProviderResponse>> calls = new LinkedHashMap<>();
-        Map<FlightProviderPort, Long> finishedAt = new java.util.concurrent.ConcurrentHashMap<>();
+        Map<FlightProviderPort, Long> finishedAt = new ConcurrentHashMap<>();
         for (FlightProviderPort provider : providers) {
             CompletableFuture<ProviderResponse> call = invoke(provider, query);
-            call.whenComplete((r, e) -> finishedAt.put(provider, System.nanoTime()));
+            call.whenComplete((r, e) -> finishedAt.put(provider, nanoTime.getAsLong()));
             calls.put(provider, call);
         }
 
-        awaitAll(calls.values(), start);
+        awaitAllOrDeadline(calls.values());
 
         List<ProviderOutcome> outcomes = new ArrayList<>(providers.size());
         Map<ProviderId, ProviderResponse> responses = new LinkedHashMap<>();
+        long end = nanoTime.getAsLong();
         for (var entry : calls.entrySet()) {
             ProviderId id = entry.getKey().id();
             CompletableFuture<ProviderResponse> call = entry.getValue();
-            Duration latency = Duration.ofNanos(finishedAt.getOrDefault(entry.getKey(), System.nanoTime()) - start);
             if (!call.isDone()) {
                 call.cancel(true);
-                outcomes.add(ProviderOutcome.timedOut(id, latency));
-            } else if (call.isCompletedExceptionally()) {
+                outcomes.add(ProviderOutcome.timedOut(id, Duration.ofNanos(end - start)));
+                continue;
+            }
+            Duration latency = Duration.ofNanos(finishedAt.getOrDefault(entry.getKey(), end) - start);
+            if (call.isCompletedExceptionally()) {
                 outcomes.add(ProviderOutcome.failed(id, latency, describe(call)));
             } else {
                 ProviderResponse response = call.join();
@@ -89,14 +109,16 @@ public final class ProviderFanOut {
         }
     }
 
-    private void awaitAll(Iterable<CompletableFuture<ProviderResponse>> calls, long startNanos) {
+    private void awaitAllOrDeadline(Iterable<CompletableFuture<ProviderResponse>> calls) {
         List<CompletableFuture<ProviderResponse>> list = new ArrayList<>();
         calls.forEach(list::add);
-        long remaining = deadline.toNanos() - (System.nanoTime() - startNanos);
+        // exceptionally(): a failed provider must not end the wait early - only "all done" or the deadline do
+        CompletableFuture<Void> allDone = CompletableFuture.allOf(list.stream()
+                .map(c -> c.exceptionally(e -> null)).toArray(CompletableFuture[]::new));
         try {
-            CompletableFuture.allOf(list.toArray(CompletableFuture[]::new)).get(Math.max(remaining, 0), TimeUnit.NANOSECONDS);
-        } catch (TimeoutException | ExecutionException e) {
-            // expected: a provider is slow (TimeoutException) or failed (ExecutionException); handled per provider
+            CompletableFuture.anyOf(allDone, timer.after(deadline)).get();
+        } catch (ExecutionException e) {
+            // cannot happen (both futures complete normally); outcomes are evaluated per provider anyway
         } catch (InterruptedException e) {
             Thread.currentThread().interrupt();
         }
@@ -106,7 +128,7 @@ public final class ProviderFanOut {
         try {
             call.join();
             return "unknown";
-        } catch (CompletionException | java.util.concurrent.CancellationException e) {
+        } catch (CompletionException | CancellationException e) {
             Throwable cause = e.getCause() != null ? e.getCause() : e;
             return cause.getClass().getSimpleName() + ": " + cause.getMessage();
         }

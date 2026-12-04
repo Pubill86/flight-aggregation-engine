@@ -65,6 +65,7 @@ public final class InMemoryIdempotency {
 
     public static final class Processed implements ProcessedEventRepository {
         public final Set<UUID> ids = new HashSet<>();
+        public final Map<UUID, Instant> recordedAt = new HashMap<>();
         /** Simulates the exists/record race: exists() answers false although the event may be recorded. */
         public boolean blindExists;
 
@@ -78,6 +79,18 @@ public final class InMemoryIdempotency {
             if (!ids.add(eventId)) {
                 throw new IllegalStateException("duplicate key: processed_event " + eventId);
             }
+            recordedAt.put(eventId, processedAt);
+        }
+
+        @Override
+        public int deleteRecordedBefore(Instant before, int limit) {
+            var doomed = recordedAt.entrySet().stream().filter(e -> e.getValue().isBefore(before))
+                    .map(Map.Entry::getKey).limit(limit).toList();
+            doomed.forEach(id -> {
+                ids.remove(id);
+                recordedAt.remove(id);
+            });
+            return doomed.size();
         }
     }
 }

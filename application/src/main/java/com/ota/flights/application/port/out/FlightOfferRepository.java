@@ -24,7 +24,19 @@ public interface FlightOfferRepository {
 
     List<FlightOffer> findByIds(Collection<FlightOfferId> ids);
 
-    void upsertAll(Collection<FlightOffer> offers);
+    /**
+     * Insert or replace, recording the version of the rates that priced the offers (ADR-0005 rev 3, issue 3).
+     */
+    void upsertAll(Collection<FlightOffer> offers, long ratesVersion);
 
     void deleteByIds(Collection<FlightOfferId> ids);
+
+    /** Records that the given offers are priced with {@code ratesVersion} without changing them (re-pricing). */
+    void stampRatesVersion(Collection<FlightOfferId> ids, long ratesVersion);
+
+    /**
+     * Ids of offers priced with a rates version below {@code belowVersion}, in id order after {@code afterId}
+     * (keyset; {@code null} for the first page), at most {@code limit} (ADR-0005 rev 3, issue 3).
+     */
+    List<FlightOfferId> findIdsToReprice(long belowVersion, FlightOfferId afterId, int limit);
 }

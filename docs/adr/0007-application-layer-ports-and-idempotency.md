@@ -77,10 +77,14 @@ reservation expires mid-transaction and a redelivery also passes `exists`: the
 second transaction to commit rolls back. The reservation TTL must exceed the
 longest expected transaction; adapters should store an owner token so
 `complete`/`release` never touch a reservation re-acquired by another consumer.
+Phase 3: the Redis adapter keeps the token per key *and thread* (a caller is a thread; the
+use case acquires and completes on one thread), so two threads of one instance cannot
+release or complete each other's reservation.
 
 ### Concurrent ingestion of the same group (amended at the phase-2 gate)
-Batches from different providers for the same route are consumed in parallel
-(`flight.raw` is keyed by `provider:batchId`). Without serialization, two
+Batches that touch the same group can be applied concurrently: by different consumers
+(a quote that moved between routes, ADR-0005 rev 3 keys `flight.raw` by route), or by
+a consumer and a maintenance task. Without serialization, two
 transactions each read the group's stored quotes without the other's uncommitted
 quote, and the later commit persists a winner that ignores a cheaper fare (lost
 update). Decision: **pessimistic per-group locks**.
@@ -99,19 +103,27 @@ update). Decision: **pessimistic per-group locks**.
   throws, rolls back and the event is redelivered, so one stuck transaction cannot
   stall a group indefinitely.
 - A deadlock across those rounds is possible only for two batches that move quotes
-  between the same groups in opposite directions. PostgreSQL detects it and aborts
-  one transaction, which rolls back and is redelivered.
+  between the same groups in opposite directions: groups found in a later round are
+  locked after higher ids already held, so the global sort order holds only within a
+  round. PostgreSQL detects the deadlock (40P01) and aborts one transaction; it is
+  classified TRANSIENT, rolled back and retried. This costs latency, never correctness.
 - Rejected alternatives: SERIALIZABLE isolation (retry storms under the burst
-  sizing of ADR-0005), and keying `flight.raw` by route (works only while every
-  writer goes through Kafka, and still needs locks for re-quotes that move groups).
+  sizing of ADR-0005), and relying on route keying alone. ADR-0005 rev 3 does key
+  `flight.raw` by route, but only to reduce contention: it does not cover quotes
+  that move between routes or maintenance writers, so the locks remain the
+  correctness mechanism.
+- All writers (ingestion, withdrawal, expiry, re-pricing, purge) obey the write
+  invariant of ADR-0005 rev 3: a `provider_offer` row changes only under the lock
+  of the group it is in, and set-based deletes are restricted to locked groups and
+  to the writer's full predicate (withdrawal: provider and route).
 - Verified in phase 3 by a Testcontainers test in which an Alpha batch and a Beta
   batch for the same group are ingested concurrently: the cheaper quote wins and
   `offerCount = 2`.
 
-Stale replays: last quote wins by *processing* order, so a DLQ replay of an old
-batch can overwrite a fresher quote. Phase 3 adds a version guard on the upsert
-(`ON CONFLICT … WHERE excluded.fetched_at >= provider_offer.fetched_at`), using
-`OfferBatch.fetchedAt` (ADR-0005 open issue 5).
+Stale replays and resurrection: handled by ADR-0005 rev 3, issues 1 and 5. The
+per-(provider, route) snapshot high-water mark rejects whole batches older than
+one already applied. The per-quote `fetched_at` guard drops stale quotes before
+aggregation and before any write.
 
 ### Cursor codec
 `base64url(v1|sort|lastPrice|lastId|filterHash) + "." + base64url(HMAC-SHA256)`.
@@ -122,8 +134,17 @@ signature, an unknown version, a different sort or a different filter hash
 
 ### Search cache
 Cache-aside, key `search:v1:<origin|*>:<destination|*>:<date|*>:<filterHash>:<pageSize>:<cursor|first>`.
-After ingestion the affected routes' keys are evicted; keys with wildcards rely on
-the TTL (30–120 s), which is the documented staleness bound. Departed offers are
+After ingestion the affected routes' pages are evicted; the TTL (30–120 s) bounds
+any staleness that remains.
+Phase 3 (Redis adapter): eviction is by **generation**, not by key scan. Each route prefix
+and the wildcard prefix has a counter `searchgen:v1:<prefix>`. Pages are stored under
+`<key>#g<generation>`, and eviction is one `INCR` per changed route plus the wildcard
+counter. `SCAN` would walk the whole keyspace, idempotency keys included, on every batch.
+Wildcard pages may contain any route, so every eviction drops them too. That is correct, but
+under load wildcard pages will rarely be warm; measure it in phase 5 (k6). Counters live 1 day
+after their last use, and pages at most half of that, so a restarted counter never exposes an
+old page. Remaining race: a search that read the database just before an eviction can cache
+its page under the new generation. This is bounded by the TTL, as before. Departed offers are
 excluded at query time (`departure > now`).
 
 ## Consequences

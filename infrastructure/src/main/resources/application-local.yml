@@ -1,0 +1,6 @@
+# Local development only (spring.profiles.active=local). Never use these values in a deployed environment.
+spring:
+  datasource:
+    password: ${DB_PASSWORD:flights}
+flights:
+  cursor-secret: ${CURSOR_SECRET:local-development-only-cursor-secret-0123456789}

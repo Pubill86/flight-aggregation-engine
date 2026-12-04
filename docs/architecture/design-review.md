@@ -90,6 +90,10 @@ Domain services:
 | 6 | K8s manifests, README, diagrams polish | D3 |
 
 ### Phase 3 entry criteria (from the phase-2 gate)
+**Status (2026-12-04): all five met; Phase 3 gate APPROVED 3/3 (quorum log #9–10).**
+Deferred to Phase 4: REST/SSE endpoints and the DLQ replay endpoint
+(`DeadLetterReplayer` exists). Tracked LOW items N1–N4 are in quorum log #10.
+
 Phase 3 is done only when these exist, in addition to its scope above:
 1. **Shared port contract tests.** Abstract `*ContractTest` suites for
    `IdempotencyGuard`, `UnitOfWork`, `ProviderOfferRepository`,
