@@ -21,6 +21,8 @@
 
     <modules>
         <module>domain</module>
+        <module>application</module>
+        <module>mock-providers</module>
     </modules>
 
     <properties>

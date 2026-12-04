@@ -1,0 +1,156 @@
+package com.ota.flights.application.search;
+
+import com.ota.flights.application.cursor.CursorCodec;
+import com.ota.flights.application.cursor.FilterHash;
+import com.ota.flights.application.port.in.GetFlightOfferUseCase;
+import com.ota.flights.application.port.in.InvalidRequestException;
+import com.ota.flights.application.port.in.SearchFlightsQuery;
+import com.ota.flights.application.port.in.SearchFlightsUseCase;
+import com.ota.flights.application.port.in.SearchPage;
+import com.ota.flights.application.port.out.FlightOfferRepository;
+import com.ota.flights.application.port.out.SearchCachePort;
+import com.ota.flights.domain.model.AirlineCode;
+import com.ota.flights.domain.model.AirportCode;
+import com.ota.flights.domain.model.FlightOffer;
+import com.ota.flights.domain.model.FlightOfferId;
+import com.ota.flights.domain.model.Money;
+import com.ota.flights.domain.search.SearchCriteria;
+import com.ota.flights.domain.search.SearchCursor;
+import com.ota.flights.domain.search.SortOrder;
+
+import java.time.Clock;
+import java.time.Duration;
+import java.util.Currency;
+import java.util.LinkedHashMap;
+import java.util.List;
+import java.util.Locale;
+import java.util.Map;
+import java.util.Objects;
+import java.util.Optional;
+import java.util.function.Function;
+import java.util.logging.Level;
+import java.util.logging.Logger;
+
+/** Search and lookup over the aggregated read model, cache-aside with keyset pagination (ADR-0004, ADR-0007). */
+public final class SearchFlightsService implements SearchFlightsUseCase, GetFlightOfferUseCase {
+
+    private static final Logger LOG = Logger.getLogger(SearchFlightsService.class.getName());
+
+    private final FlightOfferRepository repository;
+    private final SearchCachePort cache;
+    private final CursorCodec cursorCodec;
+    private final Currency sellingCurrency;
+    private final Clock clock;
+    private final Duration cacheTtl;
+
+    public SearchFlightsService(FlightOfferRepository repository, SearchCachePort cache, CursorCodec cursorCodec,
+                                Currency sellingCurrency, Clock clock, Duration cacheTtl) {
+        this.repository = Objects.requireNonNull(repository, "repository");
+        this.cache = Objects.requireNonNull(cache, "cache");
+        this.cursorCodec = Objects.requireNonNull(cursorCodec, "cursorCodec");
+        this.sellingCurrency = Objects.requireNonNull(sellingCurrency, "sellingCurrency");
+        this.clock = Objects.requireNonNull(clock, "clock");
+        this.cacheTtl = Objects.requireNonNull(cacheTtl, "cacheTtl");
+        if (!cacheTtl.isPositive()) {
+            throw new IllegalArgumentException("cacheTtl must be positive");
+        }
+    }
+
+    @Override
+    public SearchPage search(SearchFlightsQuery query) {
+        Objects.requireNonNull(query, "query");
+        SearchCriteria criteria = toCriteria(query);
+        String filterHash = FilterHash.of(criteria);
+        if (query.cursor() != null) {
+            SearchCursor cursor = cursorCodec.decode(query.cursor(), criteria.sort(), filterHash);
+            criteria = criteria.withCursor(cursor);
+        }
+        String cacheKey = SearchCacheKeys.of(criteria, filterHash, query.cursor());
+
+        Optional<SearchPage> cached = cacheGet(cacheKey);
+        if (cached.isPresent()) {
+            return cached.get().asCached();
+        }
+
+        List<FlightOffer> rows = repository.search(criteria, clock.instant(), criteria.pageSize() + 1);
+        boolean hasNext = rows.size() > criteria.pageSize();
+        List<FlightOffer> items = hasNext ? rows.subList(0, criteria.pageSize()) : rows;
+        String next = hasNext ? cursorCodec.encode(SearchCursor.after(items.getLast(), criteria.sort()), filterHash) : null;
+
+        SearchPage page = new SearchPage(items, next, false);
+        cachePut(cacheKey, page);
+        return page;
+    }
+
+    @Override
+    public Optional<FlightOffer> get(FlightOfferId id) {
+        return repository.findById(Objects.requireNonNull(id, "id"));
+    }
+
+    private SearchCriteria toCriteria(SearchFlightsQuery q) {
+        Map<String, String> errors = new LinkedHashMap<>();
+        AirportCode origin = parse(q.origin(), AirportCode::new, "origin", "must be a 3-letter IATA airport code", errors);
+        AirportCode destination = parse(q.destination(), AirportCode::new, "destination",
+                "must be a 3-letter IATA airport code", errors);
+        AirlineCode carrier = parse(q.carrier(), AirlineCode::new, "carrier", "must be a 2-character IATA airline code", errors);
+        SortOrder sort = q.sort() == null ? SortOrder.PRICE_ASC
+                : parse(q.sort(), s -> SortOrder.valueOf(s.strip().toUpperCase(Locale.ROOT)), "sort",
+                "must be one of PRICE_ASC, PRICE_DESC", errors);
+        int pageSize = q.pageSize() == null ? SearchCriteria.DEFAULT_PAGE_SIZE : q.pageSize();
+        if (pageSize < 1 || pageSize > SearchCriteria.MAX_PAGE_SIZE) {
+            errors.put("pageSize", "must be between 1 and " + SearchCriteria.MAX_PAGE_SIZE);
+        }
+        if (origin != null && origin.equals(destination)) {
+            errors.put("destination", "must differ from origin");
+        }
+        Money maxPrice = null;
+        if (q.currency() != null) {
+            Currency currency = parse(q.currency(), c -> Currency.getInstance(c.strip().toUpperCase(Locale.ROOT)),
+                    "currency", "must be an ISO-4217 code", errors);
+            if (currency != null && !currency.equals(sellingCurrency)) {
+                errors.put("currency", "prices are quoted in " + sellingCurrency + " only");
+            }
+        }
+        if (q.maxPrice() != null) {
+            if (q.maxPrice().signum() <= 0) {
+                errors.put("maxPrice", "must be positive");
+            } else {
+                maxPrice = new Money(q.maxPrice(), sellingCurrency);
+            }
+        }
+        if (!errors.isEmpty()) {
+            throw new InvalidRequestException(errors);
+        }
+        return new SearchCriteria(origin, destination, q.departureDate(), maxPrice, carrier, sort, pageSize, null);
+    }
+
+    private static <T> T parse(String raw, Function<String, T> parser, String field, String message,
+                               Map<String, String> errors) {
+        if (raw == null) {
+            return null;
+        }
+        try {
+            return parser.apply(raw);
+        } catch (IllegalArgumentException e) {
+            errors.put(field, message);
+            return null;
+        }
+    }
+
+    private Optional<SearchPage> cacheGet(String key) {
+        try {
+            return cache.get(key);
+        } catch (RuntimeException e) {
+            LOG.log(Level.WARNING, "search cache unavailable, serving from the database", e);
+            return Optional.empty();
+        }
+    }
+
+    private void cachePut(String key, SearchPage page) {
+        try {
+            cache.put(key, page, cacheTtl);
+        } catch (RuntimeException e) {
+            LOG.log(Level.WARNING, "search cache unavailable, result not cached", e);
+        }
+    }
+}

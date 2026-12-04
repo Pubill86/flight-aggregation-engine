@@ -26,6 +26,23 @@ any stage after N retries ─► <topic>.dlq
   recompute that yields the same result.
 - Redis `SET NX` with TTL is only a fast-path duplicate filter.
 
+## Amendment after phase 2 (ADR-0007) – to be ratified with this ADR
+The provider adapters already map their wire format to domain `ProviderOffer`s
+(`FlightProviderPort`), so `flight.raw` carries normalized `OfferBatch`es and the
+separate normalization hop disappears. Validation, de-duplication, selection and
+pricing run in `IngestFlightsUseCase` on the consumer of `flight.raw`, which writes
+`provider_offer`/`flight_offer` and the outbox in one transaction:
+```
+providers ─► adapters (normalize) ─► flight.raw (key: provider:batchId, OfferBatch)
+             └► Ingestion consumer (IngestFlightsUseCase: validate, dedup, select, price)
+                 ├ lock affected groups, upsert provider_offer, recompute flight_offer
+                 └ outbox row ─► flight.aggregated (cache evict, SSE)
+```
+`flight.offers` keyed by fingerprint is therefore not needed: concurrent consumers
+are serialized per group by `ProviderOfferRepository.lockGroups` (ADR-0007). A
+consumer that receives `IN_PROGRESS` must not block its partition: it pauses and
+seeks back with backoff.
+
 ## Open issues (must be resolved before ratification)
 1. **Withdrawn / expired provider offers.** An offer a provider stops returning
    keeps its `provider_offer` row and could keep winning. Candidate rule:
@@ -38,6 +55,10 @@ any stage after N retries ─► <topic>.dlq
    affected groups from the stored provider base price (ADR-0003 §6).
 4. **Departure date correctness.** Provider contracts (`docs/providers/`) must
    require local origin offsets, or adapters must resolve the airport time zone.
+5. **Stale replays.** A replayed (DLQ) or delayed batch must not overwrite a newer
+   quote: version guard on `provider_offer.fetched_at` (ADR-0007).
+6. **Stuck jobs.** A job whose final state could not be saved stays `RUNNING`; a
+   scheduled sweeper fails jobs older than the fan-out deadline plus a margin.
 
 ## Sizing
 1M combinations/day ≈ 12 msg/s average. Designing for a burst of the whole day in
