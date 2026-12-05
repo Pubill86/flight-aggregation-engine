@@ -9,8 +9,9 @@ import java.util.Objects;
 import java.util.logging.Logger;
 
 /**
- * Kafka-less profile (ADR-0005): ingests the batch directly, on the publishing thread. A failure propagates, so
- * the aggregation job marks the provider FAILED exactly as for a failed Kafka publish.
+ * In-process pipeline mode ({@code flights.pipeline.mode=in-process}, ADR-0005): ingests the batch directly,
+ * on the publishing thread. A failure propagates, so the aggregation job marks the provider FAILED exactly as
+ * for a failed Kafka publish.
  */
 public class InProcessRawOfferPublisher implements RawOfferPublisher {
 

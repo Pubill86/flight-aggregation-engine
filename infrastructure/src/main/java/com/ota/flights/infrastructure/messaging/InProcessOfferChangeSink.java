@@ -7,8 +7,8 @@ import java.util.List;
 import java.util.Objects;
 
 /**
- * Kafka-less profile: relayed changes become Spring application events ({@link OfferChangedEvent}) for in-process
- * subscribers such as the SSE broadcaster (phase 4).
+ * In-process pipeline mode ({@code flights.pipeline.mode=in-process}): relayed changes become Spring
+ * application events ({@link OfferChangedEvent}) for in-process subscribers such as the SSE broadcaster (phase 4).
  */
 public class InProcessOfferChangeSink implements OfferChangeSink {
 

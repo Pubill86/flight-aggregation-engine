@@ -64,6 +64,11 @@ public class HttpFlightProvider implements FlightProviderPort {
         return id;
     }
 
+    /** The provider's circuit breaker, read by the provider health endpoint (ADR-0008). */
+    public CircuitBreaker circuitBreaker() {
+        return circuitBreaker;
+    }
+
     @Override
     public CompletableFuture<ProviderResponse> search(ProviderQuery query) {
         Objects.requireNonNull(query, "query");

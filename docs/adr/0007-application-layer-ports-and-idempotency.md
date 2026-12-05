@@ -149,6 +149,7 @@ excluded at query time (`departure > now`).
 
 ## Consequences
 - Every use case is unit-testable with in-memory fakes; no container needed.
-- The infrastructure can wire `RawOfferPublisher` to Kafka (ADR-0005) or, for a
-  Kafka-less profile, directly to `IngestFlightsUseCase`.
-- Open (phase 3, ADR-0005): expiry of withdrawn provider offers, rate-change re-pricing.
+- The infrastructure wires `RawOfferPublisher` to Kafka (ADR-0005) or, with
+  `flights.pipeline.mode=in-process`, directly to `IngestFlightsUseCase`.
+- Expiry of withdrawn provider offers and rate-change re-pricing are done by
+  `MaintenanceService` (`expireStaleQuotes`, `repriceOutdatedGroups`; ADR-0005).

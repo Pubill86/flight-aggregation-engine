@@ -126,7 +126,7 @@ public final class IngestFlightsService implements IngestFlightsUseCase {
         return outcome.result();
     }
 
-    /** The guard is an optimisation: if Redis is unavailable, proceed and rely on the durable check (ADR-0007). */
+    /** The guard is an optimization: if Redis is unavailable, proceed and rely on the durable check (ADR-0007). */
     private IdempotencyGuard.Reservation reserve(String key) {
         try {
             return guard.tryAcquire(key, settings.reservationTtl());

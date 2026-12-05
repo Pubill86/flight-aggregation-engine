@@ -26,7 +26,7 @@ public record Itinerary(List<FlightLeg> legs) {
         return legs.getLast().destination();
     }
 
-    /** Local date at the origin airport: what a traveller searches for. */
+    /** Local date at the origin airport: what a traveler searches for. */
     public LocalDate departureDate() {
         return legs.getFirst().departure().toLocalDate();
     }

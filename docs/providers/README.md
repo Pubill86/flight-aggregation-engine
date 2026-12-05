@@ -5,10 +5,10 @@
 > stream) but provides no API specification, endpoints or samples, and no mock
 > containers. The contracts below are **our documented assumptions** (spec §16:
 > "do not invent provider contracts silently"). They are implemented by the
-> `mock-providers` module and consumed by the infrastructure adapters (phase 3).
+> `mock-providers` module and consumed by the infrastructure adapters.
 > Changing them is a D2 quorum decision.
 
-## Common behaviour (all three)
+## Common behavior (all three)
 
 | Aspect | Contract |
 |--------|----------|

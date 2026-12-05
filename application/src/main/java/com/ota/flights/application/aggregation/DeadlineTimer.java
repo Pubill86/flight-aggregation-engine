@@ -6,7 +6,7 @@ import java.util.concurrent.TimeUnit;
 
 /**
  * Source of the fan-out deadline: a future that completes when {@code duration} has elapsed. Injected so tests
- * can expire the deadline deterministically instead of waiting on the wall clock (phase-3 entry criterion #3).
+ * can expire the deadline deterministically instead of waiting on the wall clock.
  */
 @FunctionalInterface
 public interface DeadlineTimer {

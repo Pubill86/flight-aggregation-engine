@@ -64,7 +64,7 @@ public final class AggregateFlightsService implements AggregateFlightsUseCase {
         try {
             executor.execute(() -> run(job));
         } catch (RejectedExecutionException e) {
-            AggregationJob rejected = job.fail("aggregation capacity exhausted, retry later", clock.instant());
+            AggregationJob rejected = job.fail(AggregationJob.CAPACITY_EXHAUSTED, clock.instant());
             record(rejected);
             return rejected;
         }
@@ -89,7 +89,7 @@ public final class AggregateFlightsService implements AggregateFlightsUseCase {
             try {
                 record(running.fail("internal error: " + e.getClass().getSimpleName(), clock.instant()));
             } catch (RuntimeException recordFailure) {
-                // The job stays RUNNING; the stale-job sweeper (phase 3) fails it after the deadline.
+                // The job stays RUNNING; MaintenanceService.failAbandonedJobs fails it later.
                 LOG.log(Level.SEVERE, "could not record failure of job " + running.id(), recordFailure);
             }
         }
@@ -139,7 +139,7 @@ public final class AggregateFlightsService implements AggregateFlightsUseCase {
         }
     }
 
-    /** Best effort. */
+    /** Notifies subscribers; a notifier failure is logged and does not affect the job. */
     private void announce(AggregationJob job) {
         try {
             notifier.jobUpdated(job);

@@ -14,16 +14,19 @@ Maven multi-module, Kafka, Redis, PostgreSQL, React + TypeScript.
 
 ## Modules and dependency rule
 ```
-bootstrap/infrastructure  ──►  application  ──►  domain
+infrastructure  ──►  application  ──►  domain
 ```
 - `domain` – plain Java 25. **No compile dependencies at all** (enforced by the
   POM and by ArchUnit tests). Only `java.*` imports.
 - `application` – use cases and ports. Depends on `domain` only.
-- `infrastructure` – Spring Boot app, adapters (REST, providers, Kafka, Redis,
-  PostgreSQL). Added in later phases.
+- `infrastructure` – Spring Boot app and adapters (REST and SSE, providers, Kafka,
+  Redis, PostgreSQL).
 - `mock-providers` – standalone Spring Boot test double serving Alpha (JSON),
   Beta (XML) and Gamma (CSV) as documented in `docs/providers/README.md`, with
   fault injection (`PUT /admin/faults`). No other module depends on it.
+- `frontend` – React + TypeScript dashboard (Vite, Vitest); not a Maven module. API
+  calls only in `src/api`, state in `src/hooks`, UI in `src/components`. It never
+  applies business rules or decodes cursors.
 
 ## Conventions
 - TDD: write the failing test first; each business rule has a base case and a
@@ -44,8 +47,18 @@ mvn -q verify                 # build + all tests
 mvn -pl domain test           # domain unit tests only
 mvn -pl mock-providers spring-boot:run   # provider mocks on :8090
 mvn -pl infrastructure spring-boot:run -Dspring-boot.run.profiles=local   # the app (needs PostgreSQL, Redis, Kafka)
+cd frontend && npm test && npm run build   # dashboard tests and type-check (Node 22, or the node:22-alpine image)
 ```
 - `*IT` classes (failsafe, `mvn verify`) use Testcontainers: Docker must be running.
   The system ITs give each test class its own database and Redis db.
 - `flights.pipeline.mode`: `kafka` (default) or `in-process` (no broker).
 - `flights.cursor-secret` is required; the `local` profile supplies a development value.
+
+## Delivery files
+`delivery-files/` holds the hiring deliverables: `SOLUTION.md` and the three
+files it links to (decisions and AI tools, data modeling and pagination,
+limitations and trade-offs). Any change to structure, behavior, a core decision
+or a contract (ports, schema, events, REST API, provider contracts) must update
+the affected delivery files in the same change, following the
+`documentation-standards` skill. Add a row to the change log in
+`architecture-decisions-and-ai-tools.md` for each such change.

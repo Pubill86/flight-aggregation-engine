@@ -177,7 +177,16 @@ class AggregateFlightsServiceTest {
         AggregationJob job = service(full, alphaWithTwoOffers()).start(REQUEST);
         assertThat(job.status()).isEqualTo(JobStatus.FAILED);
         assertThat(job.failureReason()).contains("capacity");
+        assertThat(job.rejectedForCapacity()).as("clients can tell it to retry (HTTP 503)").isTrue();
         assertThat(jobs.saved.get(job.id()).status()).isEqualTo(JobStatus.FAILED);
+    }
+
+    @Test
+    @DisplayName("a job that failed for any other reason is not a capacity rejection")
+    void otherFailureIsNotCapacity() {
+        AggregationJob failed = AggregationJob.pending(java.util.UUID.randomUUID(), REQUEST, java.time.Instant.EPOCH)
+                .running().fail("internal error: X", java.time.Instant.EPOCH);
+        assertThat(failed.rejectedForCapacity()).isFalse();
     }
 
     @Test

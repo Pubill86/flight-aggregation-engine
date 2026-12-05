@@ -1,6 +1,9 @@
 spring:
   application:
     name: flight-aggregation-engine
+  threads:
+    virtual:
+      enabled: true           # blocking use cases on virtual threads (ADR-0008)
   datasource:
     url: ${DB_URL:jdbc:postgresql://localhost:5432/flights}
     username: ${DB_USER:flights}
@@ -55,6 +58,9 @@ flights:
     partitions: 6
     replicas: ${KAFKA_REPLICAS:1}
     concurrency: 3
+  web:
+    allowed-origins: ${WEB_ALLOWED_ORIGINS:}   # none by default; the local profile allows the dev server
+    admin-enabled: ${ADMIN_ENABLED:false}   # dead-letter replay has no authentication (ADR-0008)
   providers:
     deadline: 12s
     per-attempt-timeout: 5s

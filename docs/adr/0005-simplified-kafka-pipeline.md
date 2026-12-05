@@ -36,7 +36,7 @@ AggregateFlightsService ─► adapters (normalize) ─► flight.raw  (key: rou
 | `flight.aggregated` | `offerId` | 6 | 3 days | `OfferChange`, JSON, `schemaVersion: 1` |
 
 - **Key by route.** One route's batches are applied serially by one consumer,
-  which removes most lock contention. It is an optimisation only: the per-group
+  which removes most lock contention. It is an optimization only: the per-group
   locks of ADR-0007 remain the correctness mechanism, because quotes can move
   between routes and maintenance tasks write too.
 - **Producer**: `acks=all`, `enable.idempotence=true`. Publishing is not atomic
@@ -116,7 +116,7 @@ deleting them.
      recorded as processed and returns `STALE` with no other write. Equal timestamps
      are both applied (distinct event ids; per-quote last-write-wins). The row lock
      also serializes same-route batches. `fetchedAt` comes from the aggregating
-     instance's clock, so instances must be NTP-synchronised; a skewed batch is at
+     instance's clock, so instances must be NTP-synchronized; a skewed batch is at
      worst dropped and repaired by the next fetch.
    - A batch whose `fetchedAt` is older than `now − quote-max-age` is `STALE` too.
    - Withdrawal: stored quotes of that provider on that route, absent from the

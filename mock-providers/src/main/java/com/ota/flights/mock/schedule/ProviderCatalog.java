@@ -13,7 +13,7 @@ import java.util.Locale;
  */
 public final class ProviderCatalog {
 
-    /** EUR -> USD; the inverse of the engine's default USD -> EUR rate of 0.90. */
+    /** EUR -> USD, the inverse of 0.90 USD -> EUR. */
     static final BigDecimal EUR_TO_USD = new BigDecimal("1.1111");
 
     private ProviderCatalog() {

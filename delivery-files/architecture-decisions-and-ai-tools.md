@@ -1,0 +1,100 @@
+# Architecture decisions and AI tools
+
+The log of architectural decisions and of the AI tooling that produced the code.
+Each decision links to the ADR that holds its full rationale; quorum numbers refer
+to [`docs/decisions/quorum-log.md`](../docs/decisions/quorum-log.md).
+
+## Architectural decisions
+
+| # | Decision | Why | ADR | Quorum |
+|---|----------|-----|-----|--------|
+| 1 | Maven multi-module (`domain`, `application`, `infrastructure`, `mock-providers`). `domain` has no compile dependencies. ArchUnit tests enforce the dependency direction. | The brief requires the domain to be isolated from frameworks. Packages alone cannot enforce that; modules and tests can. | [0001](../docs/adr/0001-maven-multi-module-for-domain-isolation.md) | #3 |
+| 2 | Two identities: `ItineraryFingerprint` (SHA-256 of a versioned canonical form of the legs) and `OfferGroupKey` (fingerprint + fare attributes). | Identical journeys from different providers must merge, but an Economy and a Business fare must not. | [0002](../docs/adr/0002-itinerary-identity-and-deduplication.md) | #3 |
+| 3 | Deterministic cheapest selection: tie-break by `(providerId, providerOfferId)`. | Replays must pick the same winner, or results stop being idempotent and the cache churns. | [0002](../docs/adr/0002-itinerary-identity-and-deduplication.md) | #3 |
+| 4 | One selling currency (EUR). Conversion before comparison. Markup applied once, rounding once with `HALF_UP`. `PricingService` is the only factory of `FlightOffer`. | Prices in different currencies cannot be compared, filtered or ordered. A single pricing path makes repricing idempotent. | [0003](../docs/adr/0003-money-currency-and-pricing.md) | #3 |
+| 5 | Keyset pagination on `(final_amount, id)` with an HMAC-signed cursor. | Cost stays constant at any page depth, and pages are stable under concurrent writes. See [data-modeling-and-pagination.md](data-modeling-and-pagination.md). | [0004](../docs/adr/0004-keyset-pagination.md) | #3 |
+| 6 | Validation reports every violation in a `ValidationResult`; "dead leg" is defined by configurable rules. | Bad provider data is expected input, not an error. The rejections can be counted. | [0006](../docs/adr/0006-itinerary-validation-rules.md) | #3 |
+| 7 | Use cases and ports in `application`. Provider fan-out under a 12 s deadline; a failed or slow provider yields a `PARTIAL` job. | The brief requires that one provider dropping out does not block or fail the aggregation. | [0007](../docs/adr/0007-application-layer-ports-and-idempotency.md) | #4–6 |
+| 8 | Idempotent ingestion in two layers: a Redis guard (fast, optional) in front of the PostgreSQL `processed_event` table (durable). Per-group advisory locks at READ COMMITTED. | Kafka delivers at least once. Without locks, concurrent batches for the same group can lose an update (finding at #4). | [0007](../docs/adr/0007-application-layer-ports-and-idempotency.md) | #4–6 |
+| 9 | Two topics instead of the spec's five: `flight.raw` (key = route) and `flight.aggregated` (key = `offerId`), plus `flight.raw.dlq`. The cheapest offer is recomputed from PostgreSQL in one transaction, and changes leave through a transactional outbox. | The extra hops add latency and failure modes with no benefit. Aggregation needs every stored quote of a group, which PostgreSQL holds. | [0005](../docs/adr/0005-simplified-kafka-pipeline.md) | #7–8 |
+| 10 | Snapshot semantics per provider and route: an answer replaces that provider's quotes for the route. Quotes expire after 6 h. Repricing is versioned by `rates_version`. | Withdrawn quotes must disappear and must not come back on a replay (finding at #7). | [0005](../docs/adr/0005-simplified-kafka-pipeline.md) | #7–8 |
+| 11 | Error classes in the consumer: non-retryable records go to the DLQ immediately; transient infrastructure errors retry without limit; anything else gets 3 attempts, then the DLQ. | A database outage must not drain the topic into the DLQ, and a poison message must not block its partition. | [0005](../docs/adr/0005-simplified-kafka-pipeline.md) | #8 |
+| 12 | Search cache eviction by generation counter (one `INCR` per changed route), not by `SCAN`. | Scanning walked the whole Redis keyspace on every batch (HIGH H1 at #9). | [0007](../docs/adr/0007-application-layer-ports-and-idempotency.md) | #9–10 |
+| 13 | A 16 MiB size budget end to end (provider body, Kafka record, topic `max.message.bytes`). | Kafka's 1 MB default rejected large provider answers (MEDIUM M1 at #9). | [0005](../docs/adr/0005-simplified-kafka-pipeline.md) | #9–10 |
+| 14 | The mock providers are built in-house, with documented contracts and fault injection. | None were provided, and the brief forbids inventing contracts silently. | [providers](../docs/providers/README.md) | #4–6 |
+| 15 | REST API on Spring MVC with virtual threads, RFC 9457 problem details, OpenAPI. SSE for job progress and live offer changes: bounded queue per stream, streams capped per instance, job streams re-read the job so any instance can serve them. Money as decimal strings. | The use cases block, so a servlet stack is simpler than reactive. A stalled browser must never stall the pipeline (veto at #11). Clients must never round prices. | [0008](../docs/adr/0008-rest-api-and-sse.md) | #11 (vetoed), #12 |
+
+Other differences from the specification and the phase plan:
+[`docs/architecture/design-review.md`](../docs/architecture/design-review.md).
+
+## AI tools
+
+### Tooling
+
+| Tool | Use |
+|------|-----|
+| Claude Code (desktop app), Claude Opus | The orchestrating session. It reads the specification, delegates to subagents, tallies quorum votes, runs the builds, and writes the documentation. |
+| Project subagents in [`.claude/agents/`](../.claude/agents/) | One role-specific system prompt each, with restricted tools and a fixed model (see below). |
+| Project skill [`documentation-standards`](../.claude/skills/documentation-standards/SKILL.md) | Rules for JavaDoc, comments, Markdown and ADRs, applied to every documentation change. |
+| [`CLAUDE.md`](../CLAUDE.md) | Project memory loaded into every session: module rules, conventions, commands. |
+
+### Agent team
+
+| Agent | Model | Tools | Role |
+|-------|-------|-------|------|
+| `software-architect` | Opus | read, write, web | ADRs, ports, module boundaries; votes on D1, D2, D3, D5 |
+| `code-reviewer` | Opus | read only | Independent review; votes on every decision and can veto |
+| `qa-engineer` | Sonnet | read, write, shell | Test strategy, Testcontainers ITs; votes on D2, D3, D5 |
+| `backend-engineer` | Sonnet | read, write, shell | `domain`, `application`, REST layer |
+| `integration-engineer` | Sonnet | read, write, shell | Provider adapters, Kafka, Redis, Resilience4j |
+| `data-engineer` | Sonnet | read, write, shell | Schema, Flyway, persistence, query plans |
+| `frontend-engineer` | Sonnet | read, write, shell | React dashboard (Phase 4) |
+| `devops-engineer` | Sonnet | read, write, shell | Docker, Compose, observability (Phase 5) |
+
+The reviewers run on the stronger model and cannot edit files, so the agents that
+write code never approve their own work.
+
+### Quorum protocol
+
+Every non-trivial change is decided by a vote of the agents
+([`docs/process/quorum-protocol.md`](../docs/process/quorum-protocol.md)):
+
+- Five decision types (D1 architecture, D2 contract, D3 phase gate, D4
+  implementation, D5 disputed finding), each with its own panel and approval rule.
+  The author never votes.
+- Every vote is a fixed `QUORUM-VOTE` block. A vote without evidence (files read,
+  tests run) is invalid.
+- Vetoes: an open CRITICAL or HIGH finding, a dependency-direction violation, or a
+  failing or skipped test.
+- After two rounds without quorum, the decision escalates to the human owner.
+
+Effect so far: 4 of 13 votes were vetoed (#4, #7, #9, #11). Each veto produced a fix
+and a regression test before approval.
+
+### Prompting workflow
+
+1. The human owner provides the [brief](../docs/requirements/assignment-brief.md)
+   and the derived [specification](../docs/requirements/project-specification.md).
+2. The architect reviews the specification for gaps and contradictions and
+   proposes ADRs ([design-review.md](../docs/architecture/design-review.md)). D1
+   quorum.
+3. Per phase, the orchestrator prompts the implementation agents with the
+   approved contracts and the TDD rule from `CLAUDE.md`: a failing test first, and a
+   base case and a failure case for each rule.
+4. A D3 quorum closes the phase. Findings go back to the owning agent, and only
+   the delta is re-voted.
+5. The human owner approves commit messages and pushes.
+
+## Change log
+
+| Date | Change |
+|------|--------|
+| 2026-12-03 | Phase 1 approved (domain; 195 tests). ADRs 0001–0004 and 0006 accepted. |
+| 2026-12-04 | Phase 2 approved (application, mock providers; 305 tests). ADR-0007 accepted. |
+| 2026-12-04 | ADR-0005 rev 3 accepted after a veto on rev 2. |
+| 2026-12-04 | Phase 3 approved (infrastructure, Kafka pipeline) after the H1 and M1 fixes. |
+| 2026-12-05 | Documentation audit. Delivery files created; 504 tests passing. |
+| 2026-12-05 | Phase 4 started: REST API, SSE and OpenAPI (ADR-0008). D2 round 1 vetoed (4 HIGH findings); revision 2 implemented test-first; 546 tests passing. |
+| 2026-12-05 | ADR-0008 accepted after round-2 fixes (quorum #12): the SSE overflow close no longer blocks the publisher, job events are ordered under one lock, CORS is off by default. 548 tests passing. |
+| 2026-12-05 | React + TypeScript dashboard (`frontend/`): API client, hooks for job, search, live changes and provider health; checked against the running engine. The dashboard needs no CORS: the Vite dev server proxies `/api`. |
+| 2026-12-05 | Phase 4 gate approved (quorum #13) after the conditions were fixed: job follow-up ignores stale answers and polls one request at a time, refused change streams are reopened with back-off, non-JSON responses become errors, the "Lowest price" marker only shows when it is provably right. 548 backend and 48 dashboard tests passing. |

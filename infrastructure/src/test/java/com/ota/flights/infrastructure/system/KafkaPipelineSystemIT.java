@@ -83,6 +83,19 @@ class KafkaPipelineSystemIT {
     @Autowired KafkaRawOfferPublisher publisher;
     @Autowired org.springframework.kafka.config.KafkaListenerEndpointRegistry listeners;
     @Autowired JdbcTemplate jdbc;
+    @Autowired ChangeEvents changeEvents;
+
+    /** Offer changes raised on this instance from flight.aggregated (ADR-0008: feeds the SSE streams). */
+    @org.springframework.boot.test.context.TestConfiguration
+    static class ChangeEvents {
+        final List<com.ota.flights.infrastructure.messaging.OfferChangedEvent> received =
+                new java.util.concurrent.CopyOnWriteArrayList<>();
+
+        @org.springframework.context.event.EventListener
+        void on(com.ota.flights.infrastructure.messaging.OfferChangedEvent event) {
+            received.add(event);
+        }
+    }
 
     private SearchPage madJfk() {
         return search.search(SearchFlightsQuery.route("MAD", "JFK", DAY));
@@ -132,6 +145,10 @@ class KafkaPipelineSystemIT {
         });
         assertThat(records).extracting(r -> JsonCodec.offerChange(r.value()).change().type())
                 .contains(OfferChange.Type.CREATED);
+        java.util.Set<java.util.UUID> relayed = records.stream()
+                .map(r -> JsonCodec.offerChange(r.value()).changeId()).collect(java.util.stream.Collectors.toSet());
+        await().atMost(Duration.ofSeconds(10)).alias("every instance re-raises flight.aggregated for its SSE streams")
+                .until(() -> changeEvents.received.stream().map(e -> e.change().changeId()).toList().containsAll(relayed));
         await().atMost(Duration.ofSeconds(10)).until(() ->
                 jdbc.queryForObject("SELECT count(*) FROM outbox_event WHERE sent_at IS NULL", Integer.class) == 0);
     }

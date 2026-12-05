@@ -1,6 +1,6 @@
 # ADR-0004: Keyset (cursor) pagination for flight search
 
-- Status: Accepted (domain contract in phase 1; codec and SQL in phases 2–3)
+- Status: Accepted (domain contract in phase 1, codec in phase 2, SQL in phase 3)
 
 ## Context
 Search over up to ~1M priced offers per day, sorted by price, with filters on
@@ -27,8 +27,8 @@ ORDER BY final_price DESC, id DESC`.
 fares, ADR-0002), so the tie-breaker and the spec's `GET /api/v1/flights/{id}`
 use the deterministic `FlightOfferId` (UUID), not an itinerary id. Java orders
 `FlightOfferId` by its lower-case string, which equals PostgreSQL's byte order for
-`uuid`. A contract test in phase 3 must assert SQL order == `SortOrder.comparator()`
-and SQL predicate == `SearchCursor.admits`, in both directions.
+`uuid`. `FlightOfferRepositoryContract`, run against PostgreSQL by `PostgresAdaptersContractIT`,
+walks every keyset page and asserts the SQL order equals `SortOrder.comparator()`.
 
 The cursor is opaque to clients: Base64URL of `(sort, lastPrice, lastId,
 filterHash)` with an HMAC signature. The server rejects a cursor whose signature
