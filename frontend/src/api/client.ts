@@ -1,4 +1,4 @@
-import type { FlightOffer, Job, Problem, ProviderHealth, SearchFilters, SearchPage } from './types';
+import type { Airports, Carriers, FlightOffer, Job, Problem, ProviderHealth, SearchFilters, SearchPage } from './types';
 
 /** Empty in development (the Vite proxy) and behind the same origin in Docker Compose. */
 const BASE = import.meta.env.VITE_API_BASE ?? '';
@@ -84,6 +84,9 @@ export const api = {
   job: (jobId: string) => request<Job>(`/api/v1/aggregation/${encodeURIComponent(jobId)}`),
 
   providerHealth: () => request<ProviderHealth[]>('/api/v1/providers/health'),
+
+  airports: () => request<Airports>('/api/v1/airports'),
+  carriers: () => request<Carriers>('/api/v1/carriers'),
 
   jobEventsUrl: (jobId: string) => `${BASE}/api/v1/aggregation/${encodeURIComponent(jobId)}/events`,
 

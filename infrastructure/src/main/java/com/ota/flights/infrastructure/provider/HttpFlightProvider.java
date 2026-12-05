@@ -21,6 +21,7 @@ import java.net.URI;
 import java.util.Objects;
 import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.TimeoutException;
+import java.util.concurrent.atomic.LongAdder;
 import java.util.function.BiFunction;
 import java.util.function.Function;
 
@@ -46,6 +47,7 @@ public class HttpFlightProvider implements FlightProviderPort {
     private final ProviderProperties settings;
     private final CircuitBreaker circuitBreaker;
     private final Bulkhead bulkhead;
+    private final LongAdder retries = new LongAdder();
 
     public HttpFlightProvider(ProviderId id, WebClient client, Function<ProviderQuery, Function<UriBuilder, URI>> uri,
                               ResponseReader reader, ProviderProperties settings, CircuitBreaker circuitBreaker,
@@ -69,6 +71,16 @@ public class HttpFlightProvider implements FlightProviderPort {
         return circuitBreaker;
     }
 
+    /** The provider's bulkhead, exposed as metrics. */
+    public Bulkhead bulkhead() {
+        return bulkhead;
+    }
+
+    /** Retries since startup (attempts after the first of a call), exposed as a metric. */
+    public long retryCount() {
+        return retries.sum();
+    }
+
     @Override
     public CompletableFuture<ProviderResponse> search(ProviderQuery query) {
         Objects.requireNonNull(query, "query");
@@ -81,6 +93,7 @@ public class HttpFlightProvider implements FlightProviderPort {
         Mono<ProviderResponse> call = attempt
                 .retryWhen(Retry.fixedDelay(settings.maxAttempts() - 1L, settings.retryBackoff())
                         .filter(HttpFlightProvider::retryable)
+                        .doBeforeRetry(signal -> retries.increment())
                         .onRetryExhaustedThrow((spec, signal) -> signal.failure()))
                 .transformDeferred(CircuitBreakerOperator.of(circuitBreaker))
                 .transformDeferred(BulkheadOperator.of(bulkhead));

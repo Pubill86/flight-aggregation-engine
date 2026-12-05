@@ -23,7 +23,8 @@ class InfrastructureArchitectureTest {
     void adaptersUsePorts() {
         noClasses().that().resideOutsideOfPackage("..infrastructure.config..")
                 .should().dependOnClassesThat().resideInAnyPackage(
-                        "com.ota.flights.application.aggregation..", "com.ota.flights.application.ingestion..")
+                        "com.ota.flights.application.aggregation..", "com.ota.flights.application.ingestion..",
+                        "com.ota.flights.application.airport..", "com.ota.flights.application.carrier..")
                 .check(CLASSES);
         // InvalidCursorException is part of SearchFlightsUseCase's contract; the codec itself is not
         noClasses().that().resideOutsideOfPackage("..infrastructure.config..")

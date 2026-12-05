@@ -111,6 +111,16 @@ class HttpApiSystemIT {
         HttpResponse<String> bad = get("/api/v1/flights/search?origin=MADRID");
         assertThat(bad.statusCode()).isEqualTo(400);
         assertThat(JsonPath.<Map<String, String>>read(bad.body(), "$.errors")).containsKey("origin");
+        HttpResponse<String> unknown = send("POST", "/api/v1/aggregation/search",
+                "{\"origin\":\"XYZ\",\"destination\":\"JFK\",\"departureDate\":\"2030-01-15\"}");
+        assertThat(unknown.statusCode()).as("an airport no provider serves").isEqualTo(400);
+        assertThat(JsonPath.<Map<String, String>>read(unknown.body(), "$.errors")).containsOnlyKeys("origin");
+        assertThat(JsonPath.<Map<String, String>>read(get("/api/v1/flights/search?origin=XYZ").body(), "$.errors"))
+                .as("search applies the same airport list").containsEntry("origin", "is not a supported airport");
+        HttpResponse<String> carrier = get("/api/v1/flights/search?" + ROUTE + "&carrier=ZZ");
+        assertThat(carrier.statusCode()).as("a carrier no provider serves").isEqualTo(400);
+        assertThat(JsonPath.<Map<String, String>>read(carrier.body(), "$.errors"))
+                .containsExactly(Map.entry("carrier", "is not a supported carrier"));
 
         assertThat(get("/api/v1/aggregation/00000000-0000-0000-0000-000000000000").statusCode()).isEqualTo(404);
         assertThat(send("POST", "/api/v1/admin/dead-letters/replay", "{\"partition\":0,\"offset\":0}").statusCode())
@@ -139,13 +149,24 @@ class HttpApiSystemIT {
         assertThat(JsonPath.<Map<String, Object>>read(docs, "$.paths")).containsKeys("/api/v1/flights/search",
                 "/api/v1/flights/{offerId}", "/api/v1/flights/changes", "/api/v1/aggregation/search",
                 "/api/v1/aggregation/{jobId}", "/api/v1/aggregation/{jobId}/events", "/api/v1/providers/health",
-                "/api/v1/admin/dead-letters/replay");
+                "/api/v1/admin/dead-letters/replay", "/api/v1/airports", "/api/v1/carriers");
+        assertThat(JsonPath.<List<String>>read(get("/api/v1/airports").body(), "$.airports"))
+                .contains("MAD", "JFK", "BCN").doesNotContain("XYZ");
+        assertThat(JsonPath.<List<String>>read(get("/api/v1/carriers").body(), "$.carriers"))
+                .contains("IB", "UX", "BA").doesNotContain("ZZ");
         assertThat(get("/swagger-ui.html").statusCode()).isIn(200, 302);
 
         String health = get("/api/v1/providers/health").body();
         assertThat(JsonPath.<List<String>>read(health, "$[*].provider"))
                 .containsExactlyInAnyOrder("mock-alpha", "mock-beta", "mock-gamma");
         assertThat(get("/actuator/health").statusCode()).isEqualTo(200);
+        HttpResponse<String> searched = get("/api/v1/flights/search?" + ROUTE);
+        assertThat(searched.headers().firstValue("X-Correlation-Id")).isPresent();
+        HttpResponse<String> prometheus = get("/actuator/prometheus");
+        assertThat(prometheus.statusCode()).isEqualTo(200);
+        assertThat(prometheus.body()).contains("http_server_requests_seconds", "flights_sse_streams",
+                "flights_search_cache_total", "flights_db_queries_seconds", "flights_provider_circuit_state",
+                "flights_provider_retries_total", "flights_provider_bulkhead_available");
 
         HttpResponse<String> preflight = HTTP.send(HttpRequest.newBuilder(uri("/api/v1/aggregation/search"))
                 .method("OPTIONS", HttpRequest.BodyPublishers.noBody())

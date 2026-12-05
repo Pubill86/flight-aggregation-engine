@@ -5,7 +5,9 @@ Why the data is modeled the way it is, and why search pages stay fast with
 [ADR-0002](../docs/adr/0002-itinerary-identity-and-deduplication.md),
 [ADR-0003](../docs/adr/0003-money-currency-and-pricing.md) and
 [ADR-0004](../docs/adr/0004-keyset-pagination.md). The schema is in
-[`V1__read_model.sql`](../infrastructure/src/main/resources/db/migration/V1__read_model.sql).
+[`V1__read_model.sql`](../infrastructure/src/main/resources/db/migration/V1__read_model.sql). Every table,
+Kafka topic and Redis key, with diagrams and the API contracts, is described in
+[data-model.md](../docs/architecture/data-model.md).
 
 ## Domain model
 
@@ -107,7 +109,8 @@ back unchanged ([ADR-0008](../docs/adr/0008-rest-api-and-sse.md)).
 |------|----------------|
 | `QueryPlanIT` | With 200,000 offers over 400 routes, ascending and descending keyset pages run as an index scan on `flight_offer_search_idx`; `EXPLAIN` shows no sequential scan. |
 | `FlightOfferRepositoryContract` (in-memory and PostgreSQL) | Walking every page returns each offer exactly once, in comparator order with the id tie-break. Filters are covered too. |
-| `SearchFlightsServiceTest`, `CursorCodec` tests | Page size, next-cursor detection, and rejection of forged or reused cursors. |
+| `SearchFlightsServiceTest`, `CursorCodec` tests | Page size, next-cursor detection, and rejection of forged or reused cursors. `maxPrice` is bounded (at most 1,000,000,000 and 2 decimals), so it cannot inflate the filter hash or overflow PostgreSQL `numeric`. |
+| k6 `search.js` on 1,000,000 seeded offers ([perf/README.md](../perf/README.md)) | At 160 searches/s on one instance with a warm database: cold search p95 53 ms, cached 7 ms. Walking all 500 pages of a 50,000-offer route: page p95 30 ms, last 10 pages p95 16 ms, so page cost does not grow with depth. |
 
 ### Accepted semantics
 
@@ -116,4 +119,4 @@ twice (pages are not taken from one snapshot). This is common in OTA result list
 The deterministic tie-breaker still guarantees that no row is lost among equal
 prices, and clients can de-duplicate by id. The
 [limitations](limitations-and-trade-offs.md) cover searches without a full route
-and the lack of a measurement at 1M rows.
+and the conditions of the 1M-row measurement.

@@ -127,3 +127,14 @@ Phase 5 is done only when these exist, in addition to its scope above:
    `npm run build`; `mvn verify` does not cover them.
 3. **Scripted browser smoke test.** The COMPLETED and PARTIAL flows run against
    the composed stack (k6 browser or Playwright), replacing the manual check.
+
+### Phase 5 status
+**Status (2026-12-05): Phase 5 gate APPROVED 3/3 (quorum log #14–15).** All three entry criteria are met:
+1. nginx serves the dashboard and proxies `/api` with buffering off and a 1 h read timeout; CORS stays off
+   ([ADR-0009](../adr/0009-compose-stack-and-observability.md)).
+2. The dashboard image runs `npm test` and `npm run build`.
+3. `perf/k6/browser-smoke.js` runs the COMPLETED and PARTIAL flows against the composed stack.
+
+Also delivered: `docker compose up --build` with health checks and limits, the spec §14 metrics and correlated
+JSON logs, optional Prometheus and Grafana, and the k6 scenarios with measured results in
+[perf/README.md](../../perf/README.md). Phase 6 (Kubernetes manifests) remains.

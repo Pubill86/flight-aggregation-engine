@@ -122,6 +122,14 @@ public final class ApiModel {
     public record ReplayDto(int partition, long offset, String eventId) {
     }
 
+    /** {@code airports} is empty when any well-formed IATA code is accepted. */
+    public record AirportsDto(List<String> airports) {
+    }
+
+    /** {@code carriers} is empty when any well-formed IATA airline code is accepted. */
+    public record CarriersDto(List<String> carriers) {
+    }
+
     /** Only the use case's fixed texts are returned; anything else (an exception summary) becomes "internal error". */
     private static String publicReason(String reason) {
         if (reason == null || reason.equals(AggregationJob.NO_PROVIDER_ANSWERED) || reason.equals(AggregationJob.CAPACITY_EXHAUSTED)) {

@@ -82,20 +82,24 @@ class HttpFlightProviderTest {
         void retries5xx() throws Exception {
             server.then(status(500)).then(ok("application/json", ProviderPayloads.ALPHA));
 
-            ProviderResponse response = await(ProviderClients.alpha(WebClient.builder(), settings()).search(MAD_JFK));
+            HttpFlightProvider alpha = ProviderClients.alpha(WebClient.builder(), settings());
+            ProviderResponse response = await(alpha.search(MAD_JFK));
 
             assertThat(response.offers()).hasSize(2);
             assertThat(server.requests).hasValue(2);
+            assertThat(alpha.retryCount()).as("retries are counted for metrics").isEqualTo(1);
         }
 
         @Test
         @DisplayName("an HTTP 400 is not retried")
         void noRetryOn4xx() {
             server.then(status(400));
+            HttpFlightProvider alpha = ProviderClients.alpha(WebClient.builder(), settings());
 
-            assertThatThrownBy(() -> await(ProviderClients.alpha(WebClient.builder(), settings()).search(MAD_JFK)))
+            assertThatThrownBy(() -> await(alpha.search(MAD_JFK)))
                     .isInstanceOf(ExecutionException.class).hasCauseInstanceOf(ProviderProtocolException.class);
             assertThat(server.requests).hasValue(1);
+            assertThat(alpha.retryCount()).isZero();
         }
 
         @Test

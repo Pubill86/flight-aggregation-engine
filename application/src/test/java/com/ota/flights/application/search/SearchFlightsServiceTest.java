@@ -36,6 +36,7 @@ import static com.ota.flights.application.Fixtures.madJfk;
 import static com.ota.flights.application.Fixtures.offer;
 import static com.ota.flights.application.Fixtures.priced;
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.assertThatCode;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.assertj.core.api.InstanceOfAssertFactories.MAP;
 
@@ -94,12 +95,97 @@ class SearchFlightsServiceTest {
         }
 
         @Test
+        @DisplayName("an airport outside the catalog is rejected; a listed one is accepted")
+        void unknownAirport() {
+            var catalog = com.ota.flights.application.airport.AirportCatalog.of(List.of("MAD", "BCN"));
+            var restricted = new SearchFlightsService(repository, cache, new CursorCodec(SECRET), EUR, CLOCK, TTL, catalog);
+            var query = new SearchFlightsQuery("MAD", "XYZ", null, null, null, null, null, null, null);
+            assertThatThrownBy(() -> restricted.search(query))
+                    .isInstanceOf(InvalidRequestException.class)
+                    .extracting(e -> ((InvalidRequestException) e).fieldErrors(), MAP)
+                    .containsOnlyKeys("destination");
+            assertThat(restricted.search(madBcnQuery()).items()).isNotEmpty();
+            var same = new SearchFlightsQuery("XYZ", "XYZ", null, null, null, null, null, null, null);
+            assertThatThrownBy(() -> restricted.search(same))
+                    .extracting(e -> ((InvalidRequestException) e).fieldErrors(), MAP)
+                    .as("as in aggregation: the unsupported airport is reported, not the equality")
+                    .containsEntry("destination", com.ota.flights.application.airport.AirportCatalog.UNSUPPORTED);
+        }
+
+        @Test
+        @DisplayName("airport codes in lower case match a restricted catalog")
+        void lowerCaseAirport() {
+            var catalog = com.ota.flights.application.airport.AirportCatalog.of(List.of("MAD", "BCN"));
+            var restricted = new SearchFlightsService(repository, cache, new CursorCodec(SECRET), EUR, CLOCK, TTL, catalog);
+            assertThat(restricted.search(SearchFlightsQuery.route("mad", "bcn", DAY)).items()).isNotEmpty();
+        }
+
+        @Test
+        @DisplayName("a carrier outside the catalog is rejected; a listed one is accepted in any case")
+        void unknownCarrier() {
+            var restricted = new SearchFlightsService(repository, cache, new CursorCodec(SECRET), EUR, CLOCK, TTL,
+                    com.ota.flights.application.airport.AirportCatalog.unrestricted(),
+                    com.ota.flights.application.carrier.CarrierCatalog.of(List.of("IB", "UX")));
+            var query = new SearchFlightsQuery("MAD", "BCN", DAY, null, null, "ZZ", null, null, null);
+            assertThatThrownBy(() -> restricted.search(query))
+                    .isInstanceOf(InvalidRequestException.class)
+                    .extracting(e -> ((InvalidRequestException) e).fieldErrors(), MAP)
+                    .containsExactly(java.util.Map.entry("carrier",
+                            com.ota.flights.application.carrier.CarrierCatalog.UNSUPPORTED));
+            var listed = new SearchFlightsQuery("MAD", "BCN", DAY, null, null, "ib", null, null, null);
+            assertThat(restricted.search(listed)).isNotNull();
+        }
+
+        @Test
         @DisplayName("max price in a currency other than the selling currency (ADR-0003 §8)")
         void foreignCurrency() {
             var query = new SearchFlightsQuery("MAD", "BCN", DAY, new BigDecimal("100"), "USD", null, null, null, null);
             assertThatThrownBy(() -> service.search(query))
                     .isInstanceOf(InvalidRequestException.class)
                     .extracting(e -> ((InvalidRequestException) e).fieldErrors(), MAP).containsKey("currency");
+        }
+
+        @Test
+        @DisplayName("max price with more decimals than the selling currency allows")
+        void maxPriceTooPrecise() {
+            var query = new SearchFlightsQuery("MAD", "BCN", DAY, new BigDecimal("50.125"), null, null, null, null, null);
+            assertThatThrownBy(() -> service.search(query))
+                    .isInstanceOf(InvalidRequestException.class)
+                    .extracting(e -> ((InvalidRequestException) e).fieldErrors(), MAP).containsKey("maxPrice");
+        }
+
+        @Test
+        @DisplayName("max price decimals follow the selling currency: none for JPY")
+        void maxPriceDecimalsOfZeroDecimalCurrency() {
+            var yen = new SearchFlightsService(repository, cache, new CursorCodec(SECRET),
+                    java.util.Currency.getInstance("JPY"), CLOCK, TTL);
+            var fractional = new SearchFlightsQuery("MAD", "BCN", DAY, new BigDecimal("50.5"), null, null, null, null, null);
+            assertThatThrownBy(() -> yen.search(fractional))
+                    .isInstanceOf(InvalidRequestException.class)
+                    .extracting(e -> ((InvalidRequestException) e).fieldErrors(), MAP).containsKey("maxPrice");
+            // a route with no stored offers: the fake read model holds EUR prices only
+            var whole = new SearchFlightsQuery("LIS", "OPO", DAY, new BigDecimal("50.00"), null, null, null, null, null);
+            assertThatCode(() -> yen.search(whole)).doesNotThrowAnyException();
+        }
+
+        @Test
+        @DisplayName("max price above the upper bound, including huge exponents")
+        void maxPriceTooLarge() {
+            for (String value : List.of("1000000000.01", "1E+200000")) {
+                var query = new SearchFlightsQuery(null, null, null, new BigDecimal(value), null, null, null, null, null);
+                assertThatThrownBy(() -> service.search(query)).as(value)
+                        .isInstanceOf(InvalidRequestException.class)
+                        .extracting(e -> ((InvalidRequestException) e).fieldErrors(), MAP).containsKey("maxPrice");
+            }
+        }
+
+        @Test
+        @DisplayName("max price at the bounds, with trailing zeros or an exponent, is accepted")
+        void maxPriceAtBounds() {
+            for (String value : List.of("1000000000", "54.100", "1E+3", "0.01")) {
+                var query = new SearchFlightsQuery("MAD", "BCN", DAY, new BigDecimal(value), null, null, null, null, null);
+                assertThatCode(() -> service.search(query)).as(value).doesNotThrowAnyException();
+            }
         }
 
         @Test

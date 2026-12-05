@@ -17,5 +17,7 @@ export default defineConfig({
     environment: 'jsdom',
     globals: true,
     setupFiles: ['src/test/setup.ts'],
+    // The image build runs these tests while other images build: allow for a loaded CPU.
+    testTimeout: 15_000,
   },
 });

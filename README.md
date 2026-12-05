@@ -27,7 +27,15 @@ results from PostgreSQL behind a Redis cache.
   badges, "load more" pagination, job progress with a partial-results banner,
   provider health and live price updates.
 
-Docker Compose and observability come next (Phase 5). See the phase plan in
+- One-command local stack (`docker compose up --build`) with the dashboard and the
+  API behind one nginx origin. See [ADR-0009](docs/adr/0009-compose-stack-and-observability.md).
+- Metrics for providers, circuit breakers, retries, cache, consumer lag, dead
+  letters, database queries and ingestion counters; JSON logs with correlation ids;
+  optional Prometheus and Grafana.
+- k6 performance scenarios up to 1,000,000 offers and a browser smoke test. See
+  [perf/README.md](perf/README.md).
+
+Kubernetes manifests are the remaining, optional phase. See the phase plan in
 [design-review.md](docs/architecture/design-review.md#3-phase-plan).
 
 ## Technology stack
@@ -47,11 +55,33 @@ dashboard uses React 19, TypeScript, Vite and Vitest.
 ## Prerequisites
 
 - JDK 25 and Maven 3.6.3 or later.
-- Docker, for the Testcontainers integration tests.
-- PostgreSQL, Redis and Kafka, to run the application locally.
+- Docker with Compose v2: the full stack, and the Testcontainers integration tests.
+- To run from source instead: PostgreSQL, Redis and Kafka.
 - Node.js 22 for the dashboard, or Docker (the commands below run npm in the `node:22-alpine` image).
 
-## Build and run
+## Run the stack
+
+```
+docker compose up --build                                   # everything, about 3 min on the first build
+docker compose --profile observability up --build           # plus Prometheus and Grafana
+docker compose down -v                                      # stop and drop the database volume
+```
+
+| URL | Service |
+|-----|---------|
+| http://localhost:3000 | Dashboard; `/api` is proxied to the engine on the same origin |
+| http://localhost:8080 | Engine: `/swagger-ui.html`, `/actuator/health`, `/actuator/prometheus` |
+| http://localhost:8091, :8092, :8093 | Mock Alpha, Beta, Gamma; fault injection at `/admin/faults` |
+| http://localhost:9090, :3001 | Prometheus and Grafana (observability profile) |
+
+PostgreSQL, Redis and Kafka are not published to the host: use `docker compose exec`
+(for example `docker compose exec postgres psql -U flights -d flights`). The engine logs
+JSON (ECS) with `correlationId`, `provider` and `eventId` fields; set `LOG_FORMAT=` (empty)
+for plain text. Set `ADMIN_ENABLED=true` to expose the dead-letter replay endpoint and
+`CURSOR_SECRET` (32+ bytes) for anything beyond a local run. Requests and examples:
+[docs/api/curl-examples.md](docs/api/curl-examples.md) and the Postman collection next to it.
+
+## Build and run from source
 
 ```
 mvn -q verify                                                              # build and all tests (Docker required for *IT)
@@ -100,6 +130,8 @@ the OpenAPI document is at `/v3/api-docs`. Errors are RFC 9457 problem details.
 | `GET /api/v1/flights/{offerId}` | One offer |
 | `GET /api/v1/flights/changes` | Live price changes as server-sent events |
 | `GET /api/v1/providers/health` | Circuit-breaker state of each provider |
+| `GET /api/v1/airports` | Airport codes accepted as origin or destination (`flights.airports`) |
+| `GET /api/v1/carriers` | Carrier codes accepted as the search filter (`flights.carriers`) |
 
 ```
 curl -X POST localhost:8080/api/v1/aggregation/search -H "Content-Type: application/json" \
@@ -113,3 +145,4 @@ curl "localhost:8080/api/v1/flights/search?origin=MAD&destination=JFK&departureD
 - [CLAUDE.md](CLAUDE.md): module rules and coding conventions.
 - [Design review](docs/architecture/design-review.md): differences from the specification, and the phase plan.
 - [ADRs](docs/adr/): architecture decisions.
+- [Performance tests](perf/README.md): targets, assumptions and measured results.

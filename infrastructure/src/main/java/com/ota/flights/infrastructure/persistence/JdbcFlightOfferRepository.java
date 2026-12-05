@@ -5,6 +5,9 @@ import com.ota.flights.application.port.out.FlightOfferRepository;
 import com.ota.flights.domain.model.FlightOffer;
 import com.ota.flights.domain.model.FlightOfferId;
 import com.ota.flights.domain.search.SearchCriteria;
+import io.micrometer.core.instrument.MeterRegistry;
+import io.micrometer.core.instrument.Timer;
+import io.micrometer.core.instrument.simple.SimpleMeterRegistry;
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.jdbc.core.RowMapper;
 import org.springframework.jdbc.core.simple.JdbcClient;
@@ -32,10 +35,24 @@ public class JdbcFlightOfferRepository implements FlightOfferRepository {
 
     private final JdbcClient jdbc;
     private final JdbcTemplate template;
+    private final Timer searchTimer;
+    private final Timer findTimer;
 
     public JdbcFlightOfferRepository(JdbcClient jdbc, JdbcTemplate template) {
+        this(jdbc, template, new SimpleMeterRegistry());
+    }
+
+    /** @param registry receives {@code flights.db.queries}, the latency of the search and lookup queries */
+    public JdbcFlightOfferRepository(JdbcClient jdbc, JdbcTemplate template, MeterRegistry registry) {
         this.jdbc = Objects.requireNonNull(jdbc, "jdbc");
         this.template = Objects.requireNonNull(template, "template");
+        this.searchTimer = queryTimer(registry, "search");
+        this.findTimer = queryTimer(registry, "find_by_id");
+    }
+
+    private static Timer queryTimer(MeterRegistry registry, String query) {
+        return Timer.builder("flights.db.queries").description("Read-model query latency").tag("query", query)
+                .publishPercentileHistogram().register(registry);
     }
 
     @Override
@@ -74,13 +91,13 @@ public class JdbcFlightOfferRepository implements FlightOfferRepository {
         String direction = ascending ? "ASC" : "DESC";
         sql.append(" ORDER BY final_amount ").append(direction).append(", id ").append(direction).append(" LIMIT :limit");
         params.put("limit", limit);
-        return jdbc.sql(sql.toString()).params(params).query(OFFER).list();
+        return searchTimer.record(() -> jdbc.sql(sql.toString()).params(params).query(OFFER).list());
     }
 
     @Override
     public Optional<FlightOffer> findById(FlightOfferId id) {
-        return jdbc.sql("SELECT id, payload FROM flight_offer WHERE id = :id")
-                .param("id", id.value()).query(OFFER).optional();
+        return findTimer.record(() -> jdbc.sql("SELECT id, payload FROM flight_offer WHERE id = :id")
+                .param("id", id.value()).query(OFFER).optional());
     }
 
     @Override

@@ -32,6 +32,10 @@ header { display: flex; justify-content: space-between; align-items: center; mar
   background: var(--surface); border: 1px solid var(--border); border-radius: 8px; padding: 1rem; margin-bottom: 1rem;
 }
 .field { display: flex; flex-direction: column; gap: 0.25rem; }
+.route { display: grid; grid-template-columns: minmax(0, 1fr) auto minmax(0, 1fr); gap: 0.5rem; align-items: start; grid-column: span 2; }
+.route input { width: 100%; min-width: 0; box-sizing: border-box; }
+.route .swap { margin-top: 1.35rem; padding: 0.4rem 0.6rem; line-height: 1; }
+@media (max-width: 500px) { .route { grid-column: 1 / -1; } }
 .field label { font-size: 0.8rem; color: var(--muted); font-weight: 600; }
 input, select { font: inherit; padding: 0.45rem 0.5rem; border: 1px solid var(--border); border-radius: 6px; }
 input[aria-invalid='true'] { border-color: var(--bad); }

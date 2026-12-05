@@ -56,6 +56,8 @@ Revision 2 answers the round-1 findings:
 | `GET /api/v1/aggregation/{jobId}/events` | status + job events | SSE `job` | 400, 404, 503 |
 | `GET /api/v1/flights/changes` | offer change events | SSE `offer-change` | 400, 503 |
 | `GET /api/v1/providers/health` | circuit breakers | 200 `ProviderHealth[]` | – |
+| `GET /api/v1/airports` | `ListAirportsUseCase` | 200 `Airports` | – |
+| `GET /api/v1/carriers` | `ListCarriersUseCase` | 200 `Carriers` | – |
 | `POST /api/v1/admin/dead-letters/replay` | `DeadLetterReplayer` | 202 `Replay` | 400, 404, 503 |
 | `GET /actuator/health` | Actuator | 200 / 503 (Actuator rules) | – |
 
@@ -63,14 +65,19 @@ Search parameters:
 
 | Parameter | Format and rule |
 |-----------|-----------------|
-| `origin`, `destination` | IATA airport code |
+| `origin`, `destination` | IATA airport code listed by `GET /api/v1/airports` (`flights.airports`; an empty list accepts any code); otherwise 400 "is not a supported airport". The same rule applies to `POST /api/v1/aggregation/search` |
 | `departureDate` | ISO date |
-| `maxPrice` | Decimal; it must be positive |
+| `maxPrice` | Decimal; positive, at most 1,000,000,000 and at most the selling currency's decimals (2 for EUR) |
 | `currency` | The selling currency; only allowed with `maxPrice` |
-| `carrier` | IATA airline code |
+| `carrier` | IATA airline code listed by `GET /api/v1/carriers` (`flights.carriers`; an empty list accepts any code); otherwise 400 "is not a supported carrier" |
 | `sort` | `PRICE_ASC` (default) or `PRICE_DESC` |
 | `pageSize` | 1–100, default 20 |
 | `cursor` | The opaque `nextCursor` of the previous page |
+
+Supported airports and carriers come from configuration (`flights.airports`, `flights.carriers`) because the providers expose no coverage
+endpoint and a reference-data table is not needed yet. The airport check applies to search and aggregation, the
+carrier check to search; neither applies to the `/flights/changes` filters, which simply receive no events for an
+unsupported value.
 
 Unknown parameters are ignored. All validation errors are 400 `invalid-request`.
 
@@ -89,6 +96,8 @@ offset.
 | `ProviderHealth` | `provider`, `circuitState` (`CLOSED`, `OPEN`, `HALF_OPEN`, …), `available` (false while `OPEN`), `failureRate`, `slowCallRate` (-1 until enough calls), `bufferedCalls`, `failedCalls`; the values are per instance |
 | `Replay` request | `{ "partition": int ≥ 0, "offset": long ≥ 0 }` |
 | `Replay` response | `{ partition, offset, eventId }` |
+| `Airports` | `airports[]`: supported IATA codes, sorted; empty when any code is accepted |
+| `Carriers` | `carriers[]`: supported IATA airline codes, sorted; empty when any code is accepted |
 
 Raw exception text never appears in a response:
 - `providers[].errorCode` is coarse, and the provider's error message goes to the

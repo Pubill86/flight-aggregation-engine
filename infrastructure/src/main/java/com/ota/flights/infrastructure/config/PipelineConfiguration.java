@@ -4,6 +4,7 @@ import com.ota.flights.application.port.in.IngestFlightsUseCase;
 import com.ota.flights.infrastructure.json.MalformedMessageException;
 import com.ota.flights.infrastructure.messaging.AggregatedChangesListener;
 import com.ota.flights.infrastructure.messaging.DeadLetterReplayer;
+import com.ota.flights.infrastructure.observability.FlightsMetrics;
 import com.ota.flights.infrastructure.messaging.DeliveryAttempts;
 import com.ota.flights.infrastructure.messaging.FailureClassifier;
 import com.ota.flights.infrastructure.messaging.InProcessOfferChangeSink;
@@ -31,6 +32,7 @@ import org.springframework.kafka.core.ConsumerFactory;
 import org.springframework.kafka.core.KafkaTemplate;
 import org.springframework.kafka.listener.ConcurrentMessageListenerContainer;
 import org.springframework.kafka.listener.ContainerProperties;
+import org.springframework.kafka.listener.ConsumerAwareRecordRecoverer;
 import org.springframework.kafka.listener.DeadLetterPublishingRecoverer;
 import org.springframework.kafka.listener.DefaultErrorHandler;
 import org.springframework.kafka.support.ExponentialBackOffWithMaxRetries;
@@ -119,25 +121,38 @@ public class PipelineConfiguration {
 
         @Bean
         ConcurrentKafkaListenerContainerFactory<String, String> rawOfferContainerFactory(
-                ConsumerFactory<String, String> consumers, KafkaTemplate<String, String> kafka, PipelineProperties p) {
+                ConsumerFactory<String, String> consumers, KafkaTemplate<String, String> kafka, PipelineProperties p,
+                FlightsMetrics metrics) {
             var factory = new ConcurrentKafkaListenerContainerFactory<String, String>();
             factory.setConsumerFactory(consumers);
             factory.setConcurrency(p.concurrency());
             factory.getContainerProperties().setAckMode(ContainerProperties.AckMode.MANUAL);
             factory.getContainerProperties().setDeliveryAttemptHeader(true);
-            factory.setCommonErrorHandler(errorHandler(kafka, p));
+            factory.setCommonErrorHandler(errorHandler(kafka, p, metrics::deadLettered));
             return factory;
         }
 
         /** DLQ on the source partition; back-off chosen by error class (ADR-0005 rev 3). */
         static DefaultErrorHandler errorHandler(KafkaTemplate<String, String> kafka, PipelineProperties p) {
+            return errorHandler(kafka, p, failureClass -> {
+            });
+        }
+
+        /** @param onDeadLetter called with the failure class of each record published to the DLQ */
+        static DefaultErrorHandler errorHandler(KafkaTemplate<String, String> kafka, PipelineProperties p,
+                                                java.util.function.Consumer<String> onDeadLetter) {
             var recoverer = new DeadLetterPublishingRecoverer(kafka,
                     (record, e) -> new TopicPartition(p.deadLetterTopic(), record.partition()));
             var attempts = new DeliveryAttempts();
             recoverer.setHeadersFunction((record, e) -> new RecordHeaders(new RecordHeader[]{
                     header(MessageHeaders.FAILURE_CLASS, FailureClassifier.classify(e).name()),
                     header(MessageHeaders.DELIVERY_ATTEMPTS, String.valueOf(attempts.of(record)))}));
-            var handler = new DefaultErrorHandler(recoverer, otherBackOff(p));
+            // Consumer-aware, so the dead letter keeps its consumer-group header.
+            ConsumerAwareRecordRecoverer counted = (record, consumer, e) -> {
+                recoverer.accept(record, consumer, e);
+                onDeadLetter.accept(FailureClassifier.classify(e).name());
+            };
+            var handler = new DefaultErrorHandler(counted, otherBackOff(p));
             handler.setRetryListeners(attempts);
             handler.addNotRetryableExceptions(MalformedMessageException.class);
             handler.setBackOffFunction((record, e) -> switch (FailureClassifier.classify(e)) {

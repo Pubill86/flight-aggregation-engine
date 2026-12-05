@@ -27,6 +27,11 @@ flight_offer (read model) ◄── SearchFlightsService (keyset pages, Redis ca
 outbox ─► flight.aggregated (cache eviction, live offer changes over SSE)
 ```
 
+`docker compose up --build` runs the whole stack: PostgreSQL, Redis, Kafka, one
+container per mock provider, the engine, and nginx serving the dashboard with
+`/api` on the same origin (http://localhost:3000). An `observability` profile adds
+Prometheus and Grafana.
+
 | Module | Content |
 |--------|---------|
 | `domain` | Business rules in plain Java with no dependencies: validation, fingerprinting, deduplication, pricing, search criteria |
@@ -48,11 +53,13 @@ How the brief's requirements are met:
 | Real-time updates | SSE streams for job progress (partial results named per provider) and live price changes |
 | Frontend dashboard | React + TypeScript in `frontend/`: API calls separated from the UI; partial-results banner and provider health; live updates over SSE |
 | Domain isolation | `domain` module with no dependencies, enforced by the POM and by ArchUnit |
-| Resiliency | A slow or failing provider yields a `PARTIAL` job; the others are kept |
+| Resiliency | A slow or failing provider yields a `PARTIAL` job; the others are kept. With 30 % provider errors under load, 0 of 120 jobs failed |
+| Dockerization | `docker compose up --build`: health-ordered start-up, resource limits, one origin for the dashboard and the API ([ADR-0009](../docs/adr/0009-compose-stack-and-observability.md)) |
+| Observability | Provider latency and errors, circuit states, retries, consumer lag, dead letters, cache hit ratio, query latency, ingestion counters; JSON logs with correlation ids |
 
 ## Architectural decisions
 
-Fifteen decisions are recorded, most with an ADR in [`docs/adr/`](../docs/adr/).
+Sixteen decisions are recorded, most with an ADR in [`docs/adr/`](../docs/adr/).
 The main ones:
 
 - Maven modules enforce the clean architecture.
@@ -74,7 +81,7 @@ Claude Code session:
 - An evidence-based quorum protocol governs every architecture decision, contract
   change and phase gate.
 - The reviewing agents are read-only, and an open HIGH finding vetoes approval.
-  Four of thirteen votes were vetoed and fixed before approval.
+  Four of fifteen votes were vetoed and fixed before approval.
 
 Details: [architecture-decisions-and-ai-tools.md](architecture-decisions-and-ai-tools.md#ai-tools).
 
@@ -89,24 +96,26 @@ Details: [architecture-decisions-and-ai-tools.md](architecture-decisions-and-ai-
   `OFFSET`.
 - Page size is capped at 100. Cursors are HMAC-signed and bound to their filters.
 
-Details: [data-modeling-and-pagination.md](data-modeling-and-pagination.md).
+Details: [data-modeling-and-pagination.md](data-modeling-and-pagination.md). Tables, topics, Redis keys
+and API contracts, with diagrams: [data-model.md](../docs/architecture/data-model.md).
 
 ## Limitations and trade-offs
 
-- `docker compose up --build` (Phase 5) is not delivered yet. The REST API, SSE
-  and the React dashboard are implemented; the API has no authentication.
+- The API has no authentication. Kubernetes manifests (Phase 6, optional) are
+  not delivered.
 - Pages are not taken from one snapshot, and there is no jump to page *p*.
 - Prices can be up to 6 h old.
-- Search performance at 1M rows has not been measured yet; query plans are
-  verified at 200,000 rows.
+- Search at 1M rows was measured on one laptop with a warm database (cold search
+  p95 53 ms at 160 searches/s); the Compose stack is a local topology with one
+  broker and no replication.
 
 Details: [limitations-and-trade-offs.md](limitations-and-trade-offs.md).
 
 ## Tests
 
 ```
-mvn -q verify    # 548 tests: unit tests, plus Testcontainers integration tests (Docker required)
-cd frontend && npm test   # 48 dashboard tests (Vitest, Testing Library)
+mvn -q verify    # 578 tests: unit tests, plus Testcontainers integration tests (Docker required)
+cd frontend && npm test   # 66 dashboard tests (Vitest, Testing Library)
 ```
 
 | Level | Examples |
@@ -116,5 +125,7 @@ cd frontend && npm test   # 48 dashboard tests (Vitest, Testing Library)
 | Integration | Provider adapters over HTTP, Kafka error handling and DLQ, query plans at 200k rows, REST controllers (MockMvc) and SSE streams |
 | System | The whole engine on PostgreSQL, Redis and Kafka, in both pipeline modes, including consumer restart and large batches; the REST API and SSE over real HTTP |
 | Dashboard | Hooks and components against a faked `fetch` and `EventSource`: job follow-up and polling fallback, partial results, cursor paging and restart, live price changes |
+| Browser smoke | k6 browser against the composed stack: a COMPLETED search with offers, and a PARTIAL one with the banner while Gamma fails |
+| Performance | k6 at 100k and 1M offers: concurrent and cached searches, deep pagination, failing providers; duplicate replay with consumer lag. Targets and results in [perf/README.md](../perf/README.md) |
 
 Setup and configuration: [README.md](../README.md).

@@ -4,6 +4,7 @@ import userEvent from '@testing-library/user-event';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { App } from './App';
 import type { OfferChange } from './api/types';
+import { EMPTY_RELOAD_DELAY_MS } from './hooks/useFlightSearch';
 import { FakeEventSource, HEALTHY, installEventSource, installFetch, job, json, offer, page, problem } from './test/fakes';
 
 const RESULTS = [offer('o-1', '210.00'), offer('o-2', '345.50', { provider: 'mock-gamma' })];
@@ -260,6 +261,8 @@ describe('results', () => {
   });
 });
 
+const searches = (calls: { url: URL }[]) => calls.filter((c) => c.url.pathname === '/api/v1/flights/search').length;
+
 describe('live updates', () => {
   async function loaded() {
     installFetch({
@@ -298,6 +301,84 @@ describe('live updates', () => {
     act(() => changes.emit('offer-change', change('CREATED', 'o-9', '99.00')));
     expect(screen.getByText(/1 new or repriced offer for this route/)).toBeInTheDocument();
     expect(screen.queryByText('Lowest price')).not.toBeInTheDocument(); // the new offer may be cheaper
+  });
+
+  it('loads the offers ingested after the job ended when the list is still empty, once per burst', async () => {
+    let ingested = false;
+    const calls = installFetch({
+      'GET /api/v1/providers/health': () => json(HEALTHY),
+      'POST /api/v1/aggregation/search': () => json(job('COMPLETED'), 202),
+      // the job ends when its batches are published; ingestion may write them a moment later
+      'GET /api/v1/flights/search': () => json(page(ingested ? RESULTS : [])),
+    });
+    render(<App />);
+    await searchProviders();
+    await waitFor(() => expect(screen.getByText('No offers match these filters.')).toBeInTheDocument());
+    const changes = FakeEventSource.find('/flights/changes');
+    act(() => changes.open());
+    await waitFor(() => expect(screen.getByText('No offers match these filters.')).toBeInTheDocument());
+    const before = searches(calls);
+
+    ingested = true;
+    act(() => changes.emit('offer-change', change('CREATED', 'o-1', '199.00', 'c-1')));
+    act(() => changes.emit('offer-change', change('CREATED', 'o-2', '345.50', 'c-2')));
+
+    await waitFor(() => expect(offerItem('o-1')).toBeInTheDocument());
+    expect(screen.queryByText(/new or repriced offer/)).not.toBeInTheDocument();
+    expect(searches(calls) - before).toBe(1);
+  });
+
+  describe('empty-list reload', () => {
+    const pastReloadDelay = () => act(() => new Promise((r) => setTimeout(r, EMPTY_RELOAD_DELAY_MS + 100)));
+
+    async function emptyList(maxPrice = '', fail = false) {
+      const calls = installFetch({
+        'GET /api/v1/providers/health': () => json(HEALTHY),
+        'GET /api/v1/flights/search': () =>
+          fail ? problem(500, '/problems/internal-error', 'internal error') : json(page([])),
+      });
+      const view = render(<App />);
+      const user = userEvent.setup();
+      await user.type(screen.getByLabelText('Origin'), 'MAD');
+      await user.type(screen.getByLabelText('Destination'), 'JFK');
+      if (maxPrice) await user.type(screen.getByLabelText('Max price'), maxPrice);
+      await user.click(screen.getByRole('button', { name: 'Filter stored offers' }));
+      if (fail) expect(await screen.findByRole('alert')).toHaveTextContent('internal error');
+      else await waitFor(() => expect(screen.getByText('No offers match these filters.')).toBeInTheDocument());
+      return { calls, view, user, changes: FakeEventSource.find('/flights/changes'), before: searches(calls) };
+    }
+
+    it('does not reload for a removed offer or one above the max price', async () => {
+      const { calls, changes, before } = await emptyList('400');
+      act(() => changes.emit('offer-change', change('REMOVED', 'o-1', null)));
+      act(() => changes.emit('offer-change', change('CREATED', 'o-8', '400.01')));
+      await pastReloadDelay();
+      expect(searches(calls)).toBe(before);
+      expect(screen.queryByText(/new or repriced offer/)).not.toBeInTheDocument();
+    });
+
+    it('does not reload while the search shows an error', async () => {
+      const { calls, changes, before } = await emptyList('', true);
+      act(() => changes.emit('offer-change', change('CREATED', 'o-1', '199.00')));
+      await pastReloadDelay();
+      expect(searches(calls)).toBe(before);
+    });
+
+    it('drops a pending reload when the user searches again', async () => {
+      const { calls, changes, user, before } = await emptyList();
+      act(() => changes.emit('offer-change', change('CREATED', 'o-1', '199.00')));
+      await user.click(screen.getByRole('button', { name: 'Filter stored offers' }));
+      await pastReloadDelay();
+      expect(searches(calls) - before).toBe(1);
+    });
+
+    it('drops a pending reload on unmount', async () => {
+      const { calls, changes, view, before } = await emptyList();
+      act(() => changes.emit('offer-change', change('CREATED', 'o-1', '199.00')));
+      view.unmount();
+      await pastReloadDelay();
+      expect(searches(calls)).toBe(before);
+    });
   });
 
   it('does not announce created offers that belong on pages not loaded yet', async () => {
@@ -431,6 +512,47 @@ describe('StrictMode', () => {
       (s) => s.url.includes('/flights/changes') && s.readyState !== FakeEventSource.CLOSED,
     );
     expect(open).toHaveLength(1);
+  });
+});
+
+describe('supported airports and carriers', () => {
+  it('checks the codes typed against the list the engine serves', async () => {
+    installFetch({
+      'GET /api/v1/providers/health': () => json(HEALTHY),
+      'GET /api/v1/airports': () => json({ airports: ['JFK', 'MAD'] }),
+    });
+    render(<App />);
+    const user = userEvent.setup();
+    await waitFor(async () => {
+      await user.clear(screen.getByLabelText('Origin'));
+      await user.type(screen.getByLabelText('Origin'), 'XYZ');
+      expect(screen.getByText('Invalid airport code')).toBeInTheDocument();
+    });
+    await user.clear(screen.getByLabelText('Origin'));
+    await user.type(screen.getByLabelText('Origin'), 'MAD');
+    expect(screen.queryByText('Invalid airport code')).not.toBeInTheDocument();
+  });
+
+  it('checks the carrier typed against the list the engine serves', async () => {
+    installFetch({
+      'GET /api/v1/providers/health': () => json(HEALTHY),
+      'GET /api/v1/carriers': () => json({ carriers: ['IB', 'UX'] }),
+    });
+    render(<App />);
+    const user = userEvent.setup();
+    await user.type(screen.getByLabelText('Carrier'), 'ZZ');
+    expect(await screen.findByText('Invalid carrier code')).toBeInTheDocument();
+    await user.clear(screen.getByLabelText('Carrier'));
+    await user.type(screen.getByLabelText('Carrier'), 'ib');
+    expect(screen.queryByText('Invalid carrier code')).not.toBeInTheDocument();
+  });
+
+  it('falls back to format checks when the list cannot be read', async () => {
+    installFetch({ 'GET /api/v1/providers/health': () => json(HEALTHY) }); // /airports answers 404
+    render(<App />);
+    const user = userEvent.setup();
+    await user.type(screen.getByLabelText('Origin'), 'XYZ');
+    expect(screen.queryByText('Invalid airport code')).not.toBeInTheDocument();
   });
 });
 

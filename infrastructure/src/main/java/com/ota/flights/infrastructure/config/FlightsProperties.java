@@ -5,6 +5,7 @@ import org.springframework.boot.context.properties.ConfigurationProperties;
 import java.math.BigDecimal;
 import java.time.Duration;
 import java.util.Currency;
+import java.util.List;
 import java.util.Map;
 
 /**
@@ -19,11 +20,14 @@ import java.util.Map;
  * @param searchCacheTtl  lifetime of a cached search page
  * @param aggregationThreads   threads running aggregation jobs
  * @param aggregationQueue     jobs waiting for a thread; beyond it new jobs fail at once ("capacity exhausted")
+ * @param airports             IATA codes accepted as origin or destination; empty accepts any code
+ * @param carriers             IATA airline codes accepted as the search carrier filter; empty accepts any code
  */
 @ConfigurationProperties("flights")
 public record FlightsProperties(Currency sellingCurrency, BigDecimal markupRate, Long ratesVersion,
                                 Map<Currency, BigDecimal> ratesToSelling, Duration quoteMaxAge, String cursorSecret,
-                                Duration searchCacheTtl, Integer aggregationThreads, Integer aggregationQueue) {
+                                Duration searchCacheTtl, Integer aggregationThreads, Integer aggregationQueue,
+                                List<String> airports, List<String> carriers) {
 
     public FlightsProperties {
         sellingCurrency = sellingCurrency == null ? Currency.getInstance("EUR") : sellingCurrency;
@@ -34,6 +38,8 @@ public record FlightsProperties(Currency sellingCurrency, BigDecimal markupRate,
         searchCacheTtl = searchCacheTtl == null ? Duration.ofSeconds(60) : searchCacheTtl;
         aggregationThreads = aggregationThreads == null ? 8 : aggregationThreads;
         aggregationQueue = aggregationQueue == null ? 100 : aggregationQueue;
+        airports = airports == null ? List.of() : List.copyOf(airports);
+        carriers = carriers == null ? List.of() : List.copyOf(carriers);
         if (cursorSecret == null || cursorSecret.isBlank()) {
             throw new IllegalArgumentException("flights.cursor-secret is required (CURSOR_SECRET, at least 32 bytes)");
         }

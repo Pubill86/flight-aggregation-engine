@@ -8,9 +8,9 @@ for each decision: [architecture-decisions-and-ai-tools.md](architecture-decisio
 | Scope | Status |
 |-------|--------|
 | Domain, application, infrastructure adapters, Kafka pipeline, mock providers (Phases 1–3) | Done; 499 tests at the Phase 3 gate (quorum #10), D3 quorum approved |
-| REST API with OpenAPI, SSE, DLQ replay endpoint (Phase 4) | Done; ADR-0008 accepted (#12); 548 backend tests; D3 Phase 4 gate approved (#13) |
+| REST API with OpenAPI, SSE, DLQ replay endpoint (Phase 4) | Done; ADR-0008 accepted (#12); 544 backend tests; D3 Phase 4 gate approved (#13) |
 | React dashboard (Phase 4) | Done; 48 Vitest tests; checked against the running engine; D3 Phase 4 gate approved (#13) |
-| `docker compose up --build`, observability, k6 load tests (Phase 5) | Not started. The brief requires the single-command boot. |
+| `docker compose up --build`, observability, k6 load tests (Phase 5) | Done; ADR-0009 accepted; D3 Phase 5 gate approved (#15). Since then: supported airport and carrier lists, 578 backend and 66 dashboard tests |
 | Kubernetes manifests (Phase 6) | Not started; optional |
 
 ## Limitations
@@ -23,8 +23,20 @@ for each decision: [architecture-decisions-and-ai-tools.md](architecture-decisio
   route prefix of the search index. Their cost depends on how selective the
   filters are, and their cached pages are dropped on every ingested change.
 - **Exact departure date only.** There is no date-range or flexible-date search.
-- **Not measured at 1M rows.** Query plans are verified with 200,000 offers
-  (`QueryPlanIT`). Latency at 1M rows waits for the Phase 5 k6 scenarios.
+- **The airport list is configuration.** `flights.airports` holds the 16 airports the mock providers serve plus
+  the 9 extra airports of the performance seed. No provider serves those 9, so an aggregation for them completes
+  with no offers. A provider that adds a destination needs a configuration change first. Removing an airport makes
+  its stored offers unsearchable (400, not an empty page). An empty list accepts any IATA code. The same holds for
+  `flights.carriers`, the carriers accepted as the search filter: the 10 the mock providers serve plus AZ from the
+  performance seed.
+- **1M rows measured on one laptop.** The k6 results ([perf/README.md](../perf/README.md))
+  come from one engine instance with k6 on the same machine and a warm database.
+  Right after a PostgreSQL restart, cold-search p95 rose to 3.8 s until the
+  buffers filled. One instance serves about 280 searches/s before its 2 vCPU
+  limit; more needs more instances.
+- **Seeded offers have no provider quotes.** They carry the current rates version,
+  so maintenance keeps them; raising `flights.rates-version` removes them, since
+  they cannot be repriced.
 
 ### Data freshness and pricing
 - **A price can be up to 6 h old.** A quote not confirmed within
@@ -39,8 +51,8 @@ for each decision: [architecture-decisions-and-ai-tools.md](architecture-decisio
 - **An empty answer withdraws quotes.** A broken provider that answers HTTP 200
   with an empty list withdraws its quotes for that route (open risk, ADR-0005).
 - **A persistent transient error stalls its partition.** Such errors retry
-  without limit, so the partition waits. This needs consumer-lag alerting, planned
-  for Phase 5.
+  without limit, so the partition waits. Consumer lag is exported and charted in
+  Grafana, but no alert rules are defined.
 - **Publishing is not atomic with the job record.** A failed publish marks that
   provider `FAILED`; the job does not roll back.
 - **Async jobs only.** Clients follow a job over SSE or by polling, then search.
@@ -69,16 +81,35 @@ for each decision: [architecture-decisions-and-ai-tools.md](architecture-decisio
   relays the outbox raises offer changes. Kafka mode serves them on every
   instance.
 
+### Deployment and observability
+- **A local stack, not a production topology.** One Kafka broker without
+  replication, one PostgreSQL and one Redis. PostgreSQL, Redis and Kafka are not
+  published to the host; inspect them with `docker compose exec`. The other ports are bound to `127.0.0.1`.
+- **Consumer group renamed.** Ingestion now consumes as `flights-ingestion` instead of `raw-offers`. An existing
+  deployment re-reads `flight.raw` (up to 7 days) once on upgrade; idempotency and stale-batch checks absorb it.
+- **Default secrets in Compose.** The cursor secret and database password have
+  local defaults; set `CURSOR_SECRET` and `DB_PASSWORD` for anything shared.
+- **The images do not run the Java tests.** `mvn verify` must run before the
+  images are built. The dashboard image does run its tests.
+- **Correlation ids change at the job.** HTTP and job logs carry the request's
+  id; consumer logs carry the job id. The `202` answer carries both; job log lines
+  name the job id only at warning level and above.
+- **Prometheus 3 needs the classic text format** (`scrape_protocols` in
+  `ops/prometheus/prometheus.yml`): the endpoint answers 406 to newer formats.
+- **No Kubernetes manifests yet** (Phase 6, optional).
+
 ### Dashboard
-- **No end-to-end browser tests.** Components and hooks are tested with Vitest
-  against a faked `fetch` and `EventSource`. The flow against the running engine
-  was checked by hand.
+- **One browser smoke test.** `perf/k6/browser-smoke.js` runs the COMPLETED and
+  PARTIAL flows against the composed stack. Everything else is tested with Vitest
+  against a faked `fetch` and `EventSource`.
 - **No URL state.** Filters and loaded pages are not kept in the address, so a
   reload starts over.
 - **Live changes are applied in place.** A changed price is updated where the
   offer is, without re-sorting. Created or repriced offers that are not loaded are announced
   only when their price falls inside the loaded range and under the max price, and
-  the "Lowest price" marker is hidden until a refresh shows them.
+  the "Lowest price" marker is hidden until a refresh shows them. While the list is
+  empty (a job ends before ingestion writes its offers), created offers reload it
+  once, 300 ms after the first one, instead of being announced.
 - **Live changes know the route, not the other filters.** An offer-change event
   carries no carrier, so a created offer of another carrier can be announced, and
   an updated price can rise above the max price until the next refresh.
@@ -111,4 +142,6 @@ for each decision: [architecture-decisions-and-ai-tools.md](architecture-decisio
 | Money as decimal strings in JSON | Clients never round or lose cents | Clients parse a string to do arithmetic |
 | A bounded queue and a thread per SSE stream | A slow client never stalls the outbox relay or a consumer | Memory per stream; slow clients are cut off |
 | Dashboard state in React hooks, no state library or generated client | Few dependencies; API calls stay in `src/api` | Types in `src/api/types.ts` are kept in step with ADR-0008 by hand |
+| nginx serves the dashboard and proxies `/api` | One origin: no CORS, and SSE works through the proxy | One more hop; buffering must stay off for event streams |
+| Metrics recorded by infrastructure decorators and listeners | The application layer stays free of Micrometer | Job and provider metrics are recorded per instance, from final job states only |
 | Agent quorum before each phase gate | Independent review; 4 vetoes caught real defects | Slower iterations; every change needs evidence and votes |

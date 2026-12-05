@@ -4,7 +4,9 @@ import com.ota.flights.application.port.in.IngestFlightsUseCase;
 import com.ota.flights.application.port.in.IngestResult;
 import com.ota.flights.application.port.in.OfferBatch;
 import com.ota.flights.infrastructure.json.JsonCodec;
+import com.ota.flights.infrastructure.observability.LogContext;
 import org.apache.kafka.clients.consumer.ConsumerRecord;
+import org.slf4j.MDC;
 import org.springframework.kafka.annotation.KafkaListener;
 import org.springframework.kafka.support.Acknowledgment;
 
@@ -30,17 +32,22 @@ public class RawOfferListener {
         this.ingest = Objects.requireNonNull(ingest, "ingest");
     }
 
-    @KafkaListener(id = "raw-offers", topics = "${flights.pipeline.raw-topic:flight.raw}",
+    // idIsGroup = false: the consumer group comes from spring.kafka.consumer.group-id, not from the listener id.
+    @KafkaListener(id = "raw-offers", idIsGroup = false, topics = "${flights.pipeline.raw-topic:flight.raw}",
             containerFactory = "rawOfferContainerFactory")
     public void onRecord(ConsumerRecord<String, String> record, Acknowledgment ack) {
         OfferBatch batch = JsonCodec.offerBatch(record.value());
-        IngestResult result = ingest.ingest(batch);
-        if (result.status() == IngestResult.Status.IN_PROGRESS) {
-            LOG.fine(() -> "batch " + batch.eventId() + " in progress elsewhere; retrying in " + IN_PROGRESS_DELAY);
-            ack.nack(IN_PROGRESS_DELAY);
-            return;
+        try (var c = MDC.putCloseable(LogContext.CORRELATION_ID, batch.correlationId());
+             var p = MDC.putCloseable(LogContext.PROVIDER, batch.provider().value());
+             var e = MDC.putCloseable(LogContext.EVENT_ID, batch.eventId().toString())) {
+            IngestResult result = ingest.ingest(batch);
+            if (result.status() == IngestResult.Status.IN_PROGRESS) {
+                LOG.fine(() -> "batch " + batch.eventId() + " in progress elsewhere; retrying in " + IN_PROGRESS_DELAY);
+                ack.nack(IN_PROGRESS_DELAY);
+                return;
+            }
+            ack.acknowledge();
+            LOG.log(Level.FINE, () -> "batch " + batch.eventId() + " from " + batch.provider() + ": " + result.status());
         }
-        ack.acknowledge();
-        LOG.log(Level.FINE, () -> "batch " + batch.eventId() + " from " + batch.provider() + ": " + result.status());
     }
 }
