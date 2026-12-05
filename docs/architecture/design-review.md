@@ -88,3 +88,23 @@ Domain services:
 | 4 | REST API + OpenAPI + SSE; React dashboard | D3 |
 | 5 | Docker Compose full stack; observability; performance scenarios (k6) | D3 |
 | 6 | K8s manifests, README, diagrams polish | D3 |
+
+### Phase 3 entry criteria (from the phase-2 gate)
+Phase 3 is done only when these exist, in addition to its scope above:
+1. **Shared port contract tests.** Abstract `*ContractTest` suites for
+   `IdempotencyGuard`, `UnitOfWork`, `ProviderOfferRepository`,
+   `FlightOfferRepository`, `ProcessedEventRepository` and `SearchCachePort`, run
+   against both the in-memory fakes and the real Redis/PostgreSQL adapters.
+2. **Real rollback and concurrency.** A Testcontainers test that `UnitOfWork`
+   rolls back every write. A test that ingests an Alpha batch and a Beta batch for
+   the same group concurrently, at the adapter's configured isolation level
+   (READ COMMITTED), and ends with the cheaper winner and
+   `offerCount = 2` (ADR-0007 lock contract). A test that `record` fails on a
+   duplicate event id.
+3. **Deterministic fan-out timing.** Inject a time source (`Clock`/ticker) into
+   `ProviderFanOut`, so the deadline tests do not wait on the wall clock.
+4. **Adapter behaviour.** Cancellation propagates to the HTTP call. The per-attempt
+   timeout × attempts fits the 12 s deadline. Malformed records are counted, not
+   fatal (WireMock or mock-providers contract tests).
+5. **Open issues** 1–6 of ADR-0005 are resolved before ADR-0005 is ratified.
+   Awaitility and Testcontainers are added as test dependencies.

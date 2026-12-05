@@ -1,0 +1,23 @@
+server:
+  port: ${PORT:8090}
+  shutdown: graceful
+spring:
+  application:
+    name: mock-providers
+  threads:
+    virtual:
+      enabled: true   # latency injection sleeps; virtual threads keep that cheap
+mock:
+  # Which provider endpoints this instance serves (alpha, beta, gamma). Compose runs one container per provider.
+  providers: ${MOCK_PROVIDERS:alpha,beta,gamma}
+  faults:
+    error-rate: ${MOCK_ERROR_RATE:0.10}
+    latency-min-ms: ${MOCK_LATENCY_MIN_MS:100}
+    latency-max-ms: ${MOCK_LATENCY_MAX_MS:5000}
+  dirty-rate: ${MOCK_DIRTY_RATE:0.03}
+  malformed-line-rate: ${MOCK_MALFORMED_LINE_RATE:0.01}
+management:
+  endpoints:
+    web:
+      exposure:
+        include: health,info

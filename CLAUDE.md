@@ -21,6 +21,9 @@ bootstrap/infrastructure  ──►  application  ──►  domain
 - `application` – use cases and ports. Depends on `domain` only.
 - `infrastructure` – Spring Boot app, adapters (REST, providers, Kafka, Redis,
   PostgreSQL). Added in later phases.
+- `mock-providers` – standalone Spring Boot test double serving Alpha (JSON),
+  Beta (XML) and Gamma (CSV) as documented in `docs/providers/README.md`, with
+  fault injection (`PUT /admin/faults`). No other module depends on it.
 
 ## Conventions
 - TDD: write the failing test first; each business rule has a base case and a
@@ -39,4 +42,5 @@ bootstrap/infrastructure  ──►  application  ──►  domain
 ```
 mvn -q verify                 # build + all tests
 mvn -pl domain test           # domain unit tests only
+mvn -pl mock-providers spring-boot:run   # provider mocks on :8090
 ```
