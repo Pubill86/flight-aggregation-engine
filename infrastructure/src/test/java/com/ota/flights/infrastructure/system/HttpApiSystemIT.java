@@ -146,6 +146,13 @@ class HttpApiSystemIT {
         assertThat(JsonPath.<List<String>>read(health, "$[*].provider"))
                 .containsExactlyInAnyOrder("mock-alpha", "mock-beta", "mock-gamma");
         assertThat(get("/actuator/health").statusCode()).isEqualTo(200);
+        HttpResponse<String> searched = get("/api/v1/flights/search?" + ROUTE);
+        assertThat(searched.headers().firstValue("X-Correlation-Id")).isPresent();
+        HttpResponse<String> prometheus = get("/actuator/prometheus");
+        assertThat(prometheus.statusCode()).isEqualTo(200);
+        assertThat(prometheus.body()).contains("http_server_requests_seconds", "flights_sse_streams",
+                "flights_search_cache_total", "flights_db_queries_seconds", "flights_provider_circuit_state",
+                "flights_provider_retries_total", "flights_provider_bulkhead_available");
 
         HttpResponse<String> preflight = HTTP.send(HttpRequest.newBuilder(uri("/api/v1/aggregation/search"))
                 .method("OPTIONS", HttpRequest.BodyPublishers.noBody())

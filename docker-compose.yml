@@ -1,0 +1,203 @@
+# The complete local stack:  docker compose up --build
+#   Dashboard          http://localhost:3000   (serves /api from the same origin)
+#   Engine (API, docs) http://localhost:8080   (/swagger-ui.html, /actuator/health, /actuator/prometheus)
+#   Mock providers     http://localhost:8091 (Alpha), :8092 (Beta), :8093 (Gamma); fault injection at /admin/faults
+# With the observability profile (docker compose --profile observability up --build):
+#   Prometheus         http://localhost:9090
+#   Grafana            http://localhost:3001   (anonymous viewer; dashboard "Flight aggregation")
+# PostgreSQL, Redis and Kafka are reachable from the host only through `docker compose exec`.
+
+name: flight-aggregation
+
+x-mock: &mock
+  build:
+    context: .
+    args:
+      MODULE: mock-providers
+  image: flight-aggregation/mock-providers:local
+  environment: &mock-env
+    MOCK_ERROR_RATE: ${MOCK_ERROR_RATE:-0.10}
+    MOCK_LATENCY_MIN_MS: ${MOCK_LATENCY_MIN_MS:-100}
+    MOCK_LATENCY_MAX_MS: ${MOCK_LATENCY_MAX_MS:-5000}
+  healthcheck:
+    test: ["CMD", "curl", "-fsS", "http://localhost:8090/actuator/health"]
+    interval: 10s
+    timeout: 3s
+    retries: 12
+    start_period: 20s
+  deploy:
+    resources:
+      limits: { cpus: "0.5", memory: 384M }
+  restart: unless-stopped
+
+services:
+  postgres:
+    image: postgres:17-alpine
+    # Sized for the 1M-offer profile (perf/README.md): the read model is about 1 GB, so keep its hot part in memory.
+    command: ["postgres", "-c", "shared_buffers=384MB", "-c", "effective_cache_size=1GB", "-c", "work_mem=8MB"]
+    environment:
+      POSTGRES_DB: flights
+      POSTGRES_USER: flights
+      POSTGRES_PASSWORD: ${DB_PASSWORD:-flights}
+    volumes:
+      - postgres-data:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U flights -d flights"]
+      interval: 5s
+      timeout: 3s
+      retries: 20
+    deploy:
+      resources:
+        limits: { cpus: "1.0", memory: 1536M }
+    restart: unless-stopped
+
+  redis:
+    image: redis:7-alpine
+    # The cache generation counters must never be evicted (limitations: Redis must run with noeviction).
+    command: ["redis-server", "--maxmemory", "192mb", "--maxmemory-policy", "noeviction", "--save", ""]
+    healthcheck:
+      test: ["CMD", "redis-cli", "ping"]
+      interval: 5s
+      timeout: 3s
+      retries: 20
+    deploy:
+      resources:
+        limits: { cpus: "0.5", memory: 256M }
+    restart: unless-stopped
+
+  kafka:
+    image: apache/kafka:3.9.0
+    environment:
+      KAFKA_NODE_ID: 1
+      KAFKA_PROCESS_ROLES: broker,controller
+      KAFKA_LISTENERS: INTERNAL://:9092,CONTROLLER://:9093
+      KAFKA_ADVERTISED_LISTENERS: INTERNAL://kafka:9092
+      KAFKA_LISTENER_SECURITY_PROTOCOL_MAP: INTERNAL:PLAINTEXT,CONTROLLER:PLAINTEXT
+      KAFKA_INTER_BROKER_LISTENER_NAME: INTERNAL
+      KAFKA_CONTROLLER_LISTENER_NAMES: CONTROLLER
+      KAFKA_CONTROLLER_QUORUM_VOTERS: 1@kafka:9093
+      KAFKA_OFFSETS_TOPIC_REPLICATION_FACTOR: 1
+      KAFKA_TRANSACTION_STATE_LOG_REPLICATION_FACTOR: 1
+      KAFKA_TRANSACTION_STATE_LOG_MIN_ISR: 1
+      KAFKA_GROUP_INITIAL_REBALANCE_DELAY_MS: 0
+      KAFKA_MESSAGE_MAX_BYTES: 16777216   # = the engine's 16 MiB record budget
+      KAFKA_HEAP_OPTS: -Xms256m -Xmx512m
+    healthcheck:
+      test: ["CMD-SHELL", "/opt/kafka/bin/kafka-broker-api-versions.sh --bootstrap-server kafka:9092 > /dev/null"]
+      interval: 10s
+      timeout: 10s
+      retries: 20
+      start_period: 15s
+    deploy:
+      resources:
+        limits: { cpus: "1.0", memory: 1G }
+    restart: unless-stopped
+
+  mock-alpha:
+    <<: *mock
+    environment:
+      <<: *mock-env
+      MOCK_PROVIDERS: alpha
+    ports: ["127.0.0.1:8091:8090"]
+
+  mock-beta:
+    <<: *mock
+    environment:
+      <<: *mock-env
+      MOCK_PROVIDERS: beta
+    ports: ["127.0.0.1:8092:8090"]
+
+  mock-gamma:
+    <<: *mock
+    environment:
+      <<: *mock-env
+      MOCK_PROVIDERS: gamma
+    ports: ["127.0.0.1:8093:8090"]
+
+  backend:
+    build:
+      context: .
+      args:
+        MODULE: infrastructure
+    image: flight-aggregation/engine:local
+    environment:
+      DB_URL: jdbc:postgresql://postgres:5432/flights
+      DB_USER: flights
+      DB_PASSWORD: ${DB_PASSWORD:-flights}
+      REDIS_HOST: redis
+      KAFKA_BOOTSTRAP_SERVERS: kafka:9092
+      PIPELINE_MODE: kafka
+      MOCK_ALPHA_URL: http://mock-alpha:8090
+      MOCK_BETA_URL: http://mock-beta:8090
+      MOCK_GAMMA_URL: http://mock-gamma:8090
+      # Local stack only: set CURSOR_SECRET (32+ bytes) in a .env file or the shell for anything shared.
+      CURSOR_SECRET: ${CURSOR_SECRET:-compose-local-only-cursor-secret-0123456789}
+      ADMIN_ENABLED: ${ADMIN_ENABLED:-false}
+      LOGGING_STRUCTURED_FORMAT_CONSOLE: ${LOG_FORMAT:-ecs}
+    ports: ["127.0.0.1:8080:8080"]
+    depends_on:
+      postgres: { condition: service_healthy }
+      redis: { condition: service_healthy }
+      kafka: { condition: service_healthy }
+      mock-alpha: { condition: service_started }
+      mock-beta: { condition: service_started }
+      mock-gamma: { condition: service_started }
+    healthcheck:
+      test: ["CMD", "curl", "-fsS", "http://localhost:8080/actuator/health/readiness"]
+      interval: 10s
+      timeout: 3s
+      retries: 18
+      start_period: 40s
+    deploy:
+      resources:
+        limits: { cpus: "2.0", memory: 1G }
+    restart: unless-stopped
+
+  frontend:
+    build: ./frontend
+    image: flight-aggregation/dashboard:local
+    ports: ["127.0.0.1:3000:80"]
+    depends_on:
+      backend: { condition: service_healthy }
+    healthcheck:
+      test: ["CMD", "wget", "-qO-", "http://127.0.0.1/"]
+      interval: 10s
+      timeout: 3s
+      retries: 6
+    deploy:
+      resources:
+        limits: { cpus: "0.25", memory: 64M }
+    restart: unless-stopped
+
+  prometheus:
+    profiles: [observability]
+    image: prom/prometheus:v3.1.0
+    volumes:
+      - ./ops/prometheus/prometheus.yml:/etc/prometheus/prometheus.yml:ro
+    ports: ["127.0.0.1:9090:9090"]
+    depends_on:
+      backend: { condition: service_healthy }
+    deploy:
+      resources:
+        limits: { cpus: "0.5", memory: 512M }
+
+  grafana:
+    profiles: [observability]
+    image: grafana/grafana:11.4.0
+    environment:
+      GF_AUTH_ANONYMOUS_ENABLED: "true"
+      GF_AUTH_ANONYMOUS_ORG_ROLE: Viewer
+      # Read-only: no login, so the default admin account cannot add data sources such as PostgreSQL.
+      GF_AUTH_DISABLE_LOGIN_FORM: "true"
+      GF_AUTH_BASIC_ENABLED: "false"
+    volumes:
+      - ./ops/grafana/provisioning:/etc/grafana/provisioning:ro
+      - ./ops/grafana/dashboards:/var/lib/grafana/dashboards:ro
+    ports: ["127.0.0.1:3001:3000"]
+    depends_on: [prometheus]
+    deploy:
+      resources:
+        limits: { cpus: "0.5", memory: 256M }
+
+volumes:
+  postgres-data:

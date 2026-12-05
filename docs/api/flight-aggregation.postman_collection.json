@@ -1,0 +1,325 @@
+{
+  "info": {
+    "name": "Flight Aggregation Engine (local)",
+    "description": "Every endpoint of the engine (:8080) and the provider mocks (:8090), with values that work against a local stack. Run the requests of folder 1 first: they create the data and capture jobId, offerId and cursor into collection variables. See docs/api/curl-examples.md for the same calls as curl. With docker compose, each mock has its own port: set mocksUrl to http://localhost:8091 (Alpha), :8092 (Beta) or :8093 (Gamma); fault injection applies to that container only.",
+    "schema": "https://schema.getpostman.com/json/collection/v2.1.0/collection.json"
+  },
+  "variable": [
+    { "key": "baseUrl", "value": "http://localhost:8080" },
+    { "key": "mocksUrl", "value": "http://localhost:8090" },
+    { "key": "origin", "value": "MAD" },
+    { "key": "destination", "value": "JFK" },
+    { "key": "departureDate", "value": "2027-01-15" },
+    { "key": "jobId", "value": "" },
+    { "key": "offerId", "value": "" },
+    { "key": "cursor", "value": "" }
+  ],
+  "item": [
+    {
+      "name": "1. Aggregation jobs",
+      "item": [
+        {
+          "name": "Start aggregation job (202 + Location)",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('202 Accepted', () => pm.response.to.have.status(202));",
+                  "pm.test('Location header', () => pm.response.to.have.header('Location'));",
+                  "pm.collectionVariables.set('jobId', pm.response.json().jobId);"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "POST",
+            "header": [{ "key": "Content-Type", "value": "application/json" }],
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"origin\": \"{{origin}}\",\n  \"destination\": \"{{destination}}\",\n  \"departureDate\": \"{{departureDate}}\"\n}",
+              "options": { "raw": { "language": "json" } }
+            },
+            "url": "{{baseUrl}}/api/v1/aggregation/search",
+            "description": "Fans out to the three providers. departureDate must not be in the past; origin and destination are IATA codes and must differ. Returns 503 capacity-exhausted with Retry-After when 8 jobs run and 100 are queued."
+          }
+        },
+        {
+          "name": "Get job status",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('200 OK', () => pm.response.to.have.status(200));",
+                  "pm.test('known status', () => pm.expect(['PENDING','RUNNING','COMPLETED','PARTIAL','FAILED']).to.include(pm.response.json().status));"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": "{{baseUrl}}/api/v1/aggregation/{{jobId}}",
+            "description": "Repeat until status is COMPLETED, PARTIAL or FAILED (usually a few seconds)."
+          }
+        },
+        {
+          "name": "Follow job events (SSE)",
+          "request": {
+            "method": "GET",
+            "header": [{ "key": "Accept", "value": "text/event-stream" }],
+            "url": "{{baseUrl}}/api/v1/aggregation/{{jobId}}/events",
+            "description": "Server-sent events named `job`, one per status change; the stream ends after the final status. Send it right after starting a job to see RUNNING then the final status."
+          }
+        }
+      ]
+    },
+    {
+      "name": "2. Flight search",
+      "item": [
+        {
+          "name": "Search route (first page)",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('200 OK', () => pm.response.to.have.status(200));",
+                  "const page = pm.response.json();",
+                  "if (page.items.length) pm.collectionVariables.set('offerId', page.items[0].id);",
+                  "pm.collectionVariables.set('cursor', page.nextCursor || '');"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": "{{baseUrl}}/api/v1/flights/search?origin={{origin}}&destination={{destination}}&departureDate={{departureDate}}&pageSize=5",
+            "description": "Empty until an aggregation job for the route has completed. Send twice: the second answer has fromCache=true (60 s TTL)."
+          }
+        },
+        {
+          "name": "Search route (next page with cursor)",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('200 OK', () => pm.response.to.have.status(200));",
+                  "pm.collectionVariables.set('cursor', pm.response.json().nextCursor || '');"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": "{{baseUrl}}/api/v1/flights/search?origin={{origin}}&destination={{destination}}&departureDate={{departureDate}}&pageSize=5&cursor={{cursor}}",
+            "description": "The cursor is bound to the filters it was issued for: send the same filters with it, or the answer is 400 invalid-cursor."
+          }
+        },
+        {
+          "name": "Search with all filters",
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": "{{baseUrl}}/api/v1/flights/search?origin={{origin}}&destination={{destination}}&departureDate={{departureDate}}&maxPrice=900&currency=EUR&carrier=IB&sort=PRICE_DESC&pageSize=10",
+            "description": "maxPrice is in the selling currency (EUR). carrier is a 2-character IATA code. sort is PRICE_ASC (default) or PRICE_DESC. pageSize 1-100, default 20."
+          }
+        },
+        {
+          "name": "Search without filters",
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": "{{baseUrl}}/api/v1/flights/search?pageSize=5"
+          }
+        },
+        {
+          "name": "Get offer by id",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": ["pm.test('200 OK', () => pm.response.to.have.status(200));"]
+              }
+            }
+          ],
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": "{{baseUrl}}/api/v1/flights/{{offerId}}",
+            "description": "offerId is captured by 'Search route (first page)'."
+          }
+        }
+      ]
+    },
+    {
+      "name": "3. Live offer changes (SSE)",
+      "item": [
+        {
+          "name": "Offer changes for a route",
+          "request": {
+            "method": "GET",
+            "header": [{ "key": "Accept", "value": "text/event-stream" }],
+            "url": "{{baseUrl}}/api/v1/flights/changes?origin={{origin}}&destination={{destination}}&departureDate={{departureDate}}",
+            "description": "Events named `offer-change` (CREATED or price change). Keep it open and start an aggregation for a route with new or changed offers; an unchanged route produces no events. All filters are optional."
+          }
+        },
+        {
+          "name": "All offer changes",
+          "request": {
+            "method": "GET",
+            "header": [{ "key": "Accept", "value": "text/event-stream" }],
+            "url": "{{baseUrl}}/api/v1/flights/changes"
+          }
+        }
+      ]
+    },
+    {
+      "name": "4. Operations",
+      "item": [
+        {
+          "name": "Provider health",
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": "{{baseUrl}}/api/v1/providers/health",
+            "description": "Circuit-breaker state per provider. An OPEN circuit is reported until the next call to that provider moves it to HALF_OPEN."
+          }
+        },
+        {
+          "name": "Replay dead letter",
+          "request": {
+            "method": "POST",
+            "header": [{ "key": "Content-Type", "value": "application/json" }],
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"partition\": 4,\n  \"offset\": 0\n}",
+              "options": { "raw": { "language": "json" } }
+            },
+            "url": "{{baseUrl}}/api/v1/admin/dead-letters/replay",
+            "description": "Only exposed with ADMIN_ENABLED=true. partition 0-5 and offset of a record in flight.raw.dlq; 404 when nothing is there. See curl-examples.md for producing a dead letter."
+          }
+        }
+      ]
+    },
+    {
+      "name": "5. Actuator and API docs",
+      "item": [
+        { "name": "Health", "request": { "method": "GET", "header": [], "url": "{{baseUrl}}/actuator/health" } },
+        { "name": "Info", "request": { "method": "GET", "header": [], "url": "{{baseUrl}}/actuator/info" } },
+        { "name": "Metrics list", "request": { "method": "GET", "header": [], "url": "{{baseUrl}}/actuator/metrics" } },
+        { "name": "Metric: open SSE streams", "request": { "method": "GET", "header": [], "url": "{{baseUrl}}/actuator/metrics/flights.sse.streams" } },
+        { "name": "Metric: heap used", "request": { "method": "GET", "header": [], "url": "{{baseUrl}}/actuator/metrics/jvm.memory.used?tag=area:heap" } },
+        { "name": "OpenAPI document", "request": { "method": "GET", "header": [], "url": "{{baseUrl}}/v3/api-docs" } },
+        { "name": "Swagger UI (open in a browser)", "request": { "method": "GET", "header": [], "url": "{{baseUrl}}/swagger-ui.html" } }
+      ]
+    },
+    {
+      "name": "6. Mock providers",
+      "item": [
+        { "name": "Alpha (JSON)", "request": { "method": "GET", "header": [], "url": "{{mocksUrl}}/alpha/flights?from={{origin}}&to={{destination}}&date={{departureDate}}" } },
+        { "name": "Beta (XML)", "request": { "method": "GET", "header": [], "url": "{{mocksUrl}}/beta/availability?origin={{origin}}&destination={{destination}}&departureDate={{departureDate}}" } },
+        { "name": "Gamma (CSV)", "request": { "method": "GET", "header": [], "url": "{{mocksUrl}}/gamma/search?o={{origin}}&d={{destination}}&dt={{departureDate}}" } },
+        { "name": "Get faults", "request": { "method": "GET", "header": [], "url": "{{mocksUrl}}/admin/faults" } },
+        {
+          "name": "Set faults: no errors, fast",
+          "request": {
+            "method": "PUT",
+            "header": [{ "key": "Content-Type", "value": "application/json" }],
+            "body": { "mode": "raw", "raw": "{\n  \"errorRate\": 0.0,\n  \"latencyMinMs\": 100,\n  \"latencyMaxMs\": 300\n}", "options": { "raw": { "language": "json" } } },
+            "url": "{{mocksUrl}}/admin/faults",
+            "description": "Every job COMPLETED."
+          }
+        },
+        {
+          "name": "Set faults: all errors (FAILED jobs, circuits OPEN)",
+          "request": {
+            "method": "PUT",
+            "header": [{ "key": "Content-Type", "value": "application/json" }],
+            "body": { "mode": "raw", "raw": "{\n  \"errorRate\": 1.0,\n  \"latencyMinMs\": 0,\n  \"latencyMaxMs\": 10\n}", "options": { "raw": { "language": "json" } } },
+            "url": "{{mocksUrl}}/admin/faults",
+            "description": "Every job FAILED. A circuit opens when at least 50% of its last 20 calls failed (10 calls minimum) and stays open 30 s."
+          }
+        },
+        {
+          "name": "Set faults: 50% errors (PARTIAL jobs)",
+          "request": {
+            "method": "PUT",
+            "header": [{ "key": "Content-Type", "value": "application/json" }],
+            "body": { "mode": "raw", "raw": "{\n  \"errorRate\": 0.5,\n  \"latencyMinMs\": 100,\n  \"latencyMaxMs\": 300\n}", "options": { "raw": { "language": "json" } } },
+            "url": "{{mocksUrl}}/admin/faults",
+            "description": "Each attempt fails with probability 0.5 and is retried once, so a job is often PARTIAL."
+          }
+        },
+        {
+          "name": "Set faults: slow (per-attempt timeouts)",
+          "request": {
+            "method": "PUT",
+            "header": [{ "key": "Content-Type", "value": "application/json" }],
+            "body": { "mode": "raw", "raw": "{\n  \"errorRate\": 0.0,\n  \"latencyMinMs\": 6000,\n  \"latencyMaxMs\": 6500\n}", "options": { "raw": { "language": "json" } } },
+            "url": "{{mocksUrl}}/admin/faults",
+            "description": "Above the 5 s per-attempt timeout: both attempts time out and each provider reports PROVIDER_ERROR after about 10.5 s."
+          }
+        },
+        {
+          "name": "Set faults: defaults",
+          "request": {
+            "method": "PUT",
+            "header": [{ "key": "Content-Type", "value": "application/json" }],
+            "body": { "mode": "raw", "raw": "{\n  \"errorRate\": 0.10,\n  \"latencyMinMs\": 100,\n  \"latencyMaxMs\": 5000\n}", "options": { "raw": { "language": "json" } } },
+            "url": "{{mocksUrl}}/admin/faults"
+          }
+        }
+      ]
+    },
+    {
+      "name": "7. Error examples (problem+json)",
+      "item": [
+        {
+          "name": "400 aggregation: same airports",
+          "request": {
+            "method": "POST",
+            "header": [{ "key": "Content-Type", "value": "application/json" }],
+            "body": { "mode": "raw", "raw": "{\n  \"origin\": \"MAD\",\n  \"destination\": \"MAD\",\n  \"departureDate\": \"{{departureDate}}\"\n}", "options": { "raw": { "language": "json" } } },
+            "url": "{{baseUrl}}/api/v1/aggregation/search"
+          }
+        },
+        {
+          "name": "400 aggregation: past date",
+          "request": {
+            "method": "POST",
+            "header": [{ "key": "Content-Type", "value": "application/json" }],
+            "body": { "mode": "raw", "raw": "{\n  \"origin\": \"MAD\",\n  \"destination\": \"JFK\",\n  \"departureDate\": \"2020-01-01\"\n}", "options": { "raw": { "language": "json" } } },
+            "url": "{{baseUrl}}/api/v1/aggregation/search"
+          }
+        },
+        { "name": "400 search: pageSize out of range", "request": { "method": "GET", "header": [], "url": "{{baseUrl}}/api/v1/flights/search?pageSize=101" } },
+        { "name": "400 search: maxPrice with 3 decimals", "request": { "method": "GET", "header": [], "url": "{{baseUrl}}/api/v1/flights/search?maxPrice=300.125" } },
+        { "name": "400 search: maxPrice above 1,000,000,000", "request": { "method": "GET", "header": [], "url": "{{baseUrl}}/api/v1/flights/search?maxPrice=1E%2B20" } },
+        { "name": "400 search: currency other than EUR", "request": { "method": "GET", "header": [], "url": "{{baseUrl}}/api/v1/flights/search?maxPrice=500&currency=USD" } },
+        { "name": "400 search: invalid cursor", "request": { "method": "GET", "header": [], "url": "{{baseUrl}}/api/v1/flights/search?cursor=junk" } },
+        { "name": "400 job: id is not a UUID", "request": { "method": "GET", "header": [], "url": "{{baseUrl}}/api/v1/aggregation/not-a-uuid" } },
+        { "name": "404 job: unknown id", "request": { "method": "GET", "header": [], "url": "{{baseUrl}}/api/v1/aggregation/00000000-0000-0000-0000-000000000000" } },
+        { "name": "404 offer: unknown id", "request": { "method": "GET", "header": [], "url": "{{baseUrl}}/api/v1/flights/00000000-0000-0000-0000-000000000000" } },
+        {
+          "name": "404 replay: no record at that position",
+          "request": {
+            "method": "POST",
+            "header": [{ "key": "Content-Type", "value": "application/json" }],
+            "body": { "mode": "raw", "raw": "{\n  \"partition\": 0,\n  \"offset\": 0\n}", "options": { "raw": { "language": "json" } } },
+            "url": "{{baseUrl}}/api/v1/admin/dead-letters/replay"
+          }
+        }
+      ]
+    }
+  ]
+}

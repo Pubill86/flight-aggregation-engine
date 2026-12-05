@@ -1,9 +1,11 @@
-import { useCallback, useRef, useState } from 'react';
+import { useCallback, useEffect, useRef, useState } from 'react';
 import { api, ApiError, toApiError } from '../api/client';
 import type { FlightOffer, Money, OfferChange, SearchFilters } from '../api/types';
 import { compareDecimal } from '../format';
 
 export const PAGE_SIZE = 20;
+/** Created offers arrive in bursts (one per ingested offer): one reload this long after the first. */
+export const EMPTY_RELOAD_DELAY_MS = 300;
 
 /** An offer as displayed: live changes mark it instead of re-sorting the list under the user. */
 export interface DisplayedOffer extends FlightOffer {
@@ -55,8 +57,19 @@ function withinLoadedRange(s: SearchState, change: OfferChange): boolean {
 export function useFlightSearch() {
   const [state, setState] = useState<SearchState>(INITIAL);
   const inFlight = useRef<AbortController | null>(null);
+  const latest = useRef(state);
+  latest.current = state;
+  const reloadTimer = useRef<ReturnType<typeof setTimeout> | undefined>(undefined);
+
+  const cancelReload = useCallback(() => {
+    clearTimeout(reloadTimer.current);
+    reloadTimer.current = undefined;
+  }, []);
+  useEffect(() => cancelReload, [cancelReload]);
 
   const fetchPage = useCallback(async (filters: SearchFilters, cursor: string | null) => {
+    // Any fetch supersedes a pending empty-list reload, which would otherwise abort it.
+    cancelReload();
     inFlight.current?.abort();
     const controller = new AbortController();
     inFlight.current = controller;
@@ -87,7 +100,7 @@ export function useFlightSearch() {
       }
       setState((s) => ({ ...s, loading: false, error }));
     }
-  }, []);
+  }, [cancelReload]);
 
   const search = useCallback((filters: SearchFilters) => fetchPage(filters, null), [fetchPage]);
 
@@ -101,6 +114,20 @@ export function useFlightSearch() {
 
   /** Applies a live change to the loaded list. */
   const applyChange = useCallback((change: OfferChange) => {
+    const s = latest.current;
+    // An aggregation job ends when its batches are published, so the search it triggers can run before they are
+    // ingested. While nothing is loaded, load the created offers instead of announcing them.
+    if (s.filters && s.items.length === 0 && !s.loading && !s.error && change.type !== 'REMOVED'
+        && withinLoadedRange(s, change)) {
+      if (reloadTimer.current === undefined) {
+        reloadTimer.current = setTimeout(() => {
+          reloadTimer.current = undefined;
+          const filters = latest.current.filters;
+          if (filters) void fetchPage(filters, null);
+        }, EMPTY_RELOAD_DELAY_MS);
+      }
+      return;
+    }
     setState((s) => {
       const index = s.items.findIndex((i) => i.id === change.offerId);
       if (index < 0) {
@@ -122,7 +149,7 @@ export function useFlightSearch() {
             };
       return { ...s, items };
     });
-  }, []);
+  }, [fetchPage]);
 
   return { ...state, search, loadMore, refresh, applyChange };
 }

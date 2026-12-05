@@ -84,6 +84,7 @@ class KafkaPipelineSystemIT {
     @Autowired org.springframework.kafka.config.KafkaListenerEndpointRegistry listeners;
     @Autowired JdbcTemplate jdbc;
     @Autowired ChangeEvents changeEvents;
+    @Autowired io.micrometer.core.instrument.MeterRegistry meters;
 
     /** Offer changes raised on this instance from flight.aggregated (ADR-0008: feeds the SSE streams). */
     @org.springframework.boot.test.context.TestConfiguration
@@ -194,6 +195,14 @@ class KafkaPipelineSystemIT {
         assertThat(header(dead, "kafka_dlt-exception-fqcn")).isNotBlank();
         assertThat(header(dead, "kafka_dlt-original-topic")).isEqualTo(pipeline.rawTopic());
         assertThat(header(dead, "kafka_dlt-original-offset")).isNotBlank();
+        assertThat(header(dead, "kafka_dlt-original-consumer-group"))
+                .as("the configured spring.kafka.consumer.group-id, not the listener id").isEqualTo("flights-ingestion");
+        // the counter is raised after the dead letter is sent, so it can lag the record by a moment
+        await().atMost(Duration.ofSeconds(10)).untilAsserted(() -> assertThat(
+                meters.find("flights.dlq.messages").tag("failure_class", "non_retryable").counters())
+                .anySatisfy(c -> assertThat(c.count()).isGreaterThanOrEqualTo(1)));
+        assertThat(meters.find("kafka.consumer.fetch.manager.records.lag.max").meters())
+                .as("consumer lag is exposed by the Kafka client metrics").isNotEmpty();
 
         // the same partition still processes later batches
         OfferBatch next = new OfferBatch(UUID.randomUUID(), null, ProviderClients.ALPHA,

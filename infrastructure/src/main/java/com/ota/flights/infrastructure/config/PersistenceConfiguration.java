@@ -7,6 +7,7 @@ import com.ota.flights.infrastructure.persistence.JdbcProviderOfferRepository;
 import com.ota.flights.infrastructure.persistence.JdbcProviderSnapshotRepository;
 import com.ota.flights.infrastructure.persistence.JdbcRatesVersionStore;
 import com.ota.flights.infrastructure.persistence.SpringUnitOfWork;
+import io.micrometer.core.instrument.MeterRegistry;
 import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Configuration;
 import org.springframework.jdbc.core.JdbcTemplate;
@@ -23,8 +24,8 @@ public class PersistenceConfiguration {
     }
 
     @Bean
-    JdbcFlightOfferRepository flightOfferRepository(JdbcClient jdbc, JdbcTemplate template) {
-        return new JdbcFlightOfferRepository(jdbc, template);
+    JdbcFlightOfferRepository flightOfferRepository(JdbcClient jdbc, JdbcTemplate template, MeterRegistry registry) {
+        return new JdbcFlightOfferRepository(jdbc, template, registry);
     }
 
     @Bean

@@ -18,6 +18,7 @@ import com.ota.flights.domain.search.SearchCriteria;
 import com.ota.flights.domain.search.SearchCursor;
 import com.ota.flights.domain.search.SortOrder;
 
+import java.math.BigDecimal;
 import java.time.Clock;
 import java.time.Duration;
 import java.util.Currency;
@@ -33,6 +34,9 @@ import java.util.logging.Logger;
 
 /** Search and lookup over the aggregated read model, cache-aside with keyset pagination (ADR-0004, ADR-0007). */
 public final class SearchFlightsService implements SearchFlightsUseCase, GetFlightOfferUseCase {
+
+    /** Highest accepted {@code maxPrice}, in the selling currency. */
+    public static final BigDecimal MAX_PRICE = new BigDecimal("1000000000");
 
     private static final Logger LOG = Logger.getLogger(SearchFlightsService.class.getName());
 
@@ -114,6 +118,11 @@ public final class SearchFlightsService implements SearchFlightsUseCase, GetFlig
         if (q.maxPrice() != null) {
             if (q.maxPrice().signum() <= 0) {
                 errors.put("maxPrice", "must be positive");
+            } else if (q.maxPrice().compareTo(MAX_PRICE) > 0) {
+                // Bounds the value before it reaches the filter hash, the cache key and PostgreSQL numeric.
+                errors.put("maxPrice", "must not exceed " + MAX_PRICE.toPlainString());
+            } else if (q.maxPrice().stripTrailingZeros().scale() > sellingCurrency.getDefaultFractionDigits()) {
+                errors.put("maxPrice", "must have at most " + sellingCurrency.getDefaultFractionDigits() + " decimals");
             } else {
                 maxPrice = new Money(q.maxPrice(), sellingCurrency);
             }

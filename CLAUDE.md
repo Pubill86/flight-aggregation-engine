@@ -48,7 +48,10 @@ mvn -pl domain test           # domain unit tests only
 mvn -pl mock-providers spring-boot:run   # provider mocks on :8090
 mvn -pl infrastructure spring-boot:run -Dspring-boot.run.profiles=local   # the app (needs PostgreSQL, Redis, Kafka)
 cd frontend && npm test && npm run build   # dashboard tests and type-check (Node 22, or the node:22-alpine image)
+docker compose up --build     # full stack: dashboard :3000, engine :8080, mocks :8091-8093
+docker compose --profile observability up --build   # plus Prometheus :9090 and Grafana :3001
 ```
+- Performance and browser smoke tests: `perf/README.md` (k6 in Docker, on the Compose network).
 - `*IT` classes (failsafe, `mvn verify`) use Testcontainers: Docker must be running.
   The system ITs give each test class its own database and Redis db.
 - `flights.pipeline.mode`: `kafka` (default) or `in-process` (no broker).

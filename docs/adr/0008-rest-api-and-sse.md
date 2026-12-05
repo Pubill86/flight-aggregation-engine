@@ -65,7 +65,7 @@ Search parameters:
 |-----------|-----------------|
 | `origin`, `destination` | IATA airport code |
 | `departureDate` | ISO date |
-| `maxPrice` | Decimal; it must be positive |
+| `maxPrice` | Decimal; positive, at most 1,000,000,000 and at most the selling currency's decimals (2 for EUR) |
 | `currency` | The selling currency; only allowed with `maxPrice` |
 | `carrier` | IATA airline code |
 | `sort` | `PRICE_ASC` (default) or `PRICE_DESC` |

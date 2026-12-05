@@ -36,6 +36,7 @@ import static com.ota.flights.application.Fixtures.madJfk;
 import static com.ota.flights.application.Fixtures.offer;
 import static com.ota.flights.application.Fixtures.priced;
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.assertThatCode;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.assertj.core.api.InstanceOfAssertFactories.MAP;
 
@@ -100,6 +101,49 @@ class SearchFlightsServiceTest {
             assertThatThrownBy(() -> service.search(query))
                     .isInstanceOf(InvalidRequestException.class)
                     .extracting(e -> ((InvalidRequestException) e).fieldErrors(), MAP).containsKey("currency");
+        }
+
+        @Test
+        @DisplayName("max price with more decimals than the selling currency allows")
+        void maxPriceTooPrecise() {
+            var query = new SearchFlightsQuery("MAD", "BCN", DAY, new BigDecimal("50.125"), null, null, null, null, null);
+            assertThatThrownBy(() -> service.search(query))
+                    .isInstanceOf(InvalidRequestException.class)
+                    .extracting(e -> ((InvalidRequestException) e).fieldErrors(), MAP).containsKey("maxPrice");
+        }
+
+        @Test
+        @DisplayName("max price decimals follow the selling currency: none for JPY")
+        void maxPriceDecimalsOfZeroDecimalCurrency() {
+            var yen = new SearchFlightsService(repository, cache, new CursorCodec(SECRET),
+                    java.util.Currency.getInstance("JPY"), CLOCK, TTL);
+            var fractional = new SearchFlightsQuery("MAD", "BCN", DAY, new BigDecimal("50.5"), null, null, null, null, null);
+            assertThatThrownBy(() -> yen.search(fractional))
+                    .isInstanceOf(InvalidRequestException.class)
+                    .extracting(e -> ((InvalidRequestException) e).fieldErrors(), MAP).containsKey("maxPrice");
+            // a route with no stored offers: the fake read model holds EUR prices only
+            var whole = new SearchFlightsQuery("LIS", "OPO", DAY, new BigDecimal("50.00"), null, null, null, null, null);
+            assertThatCode(() -> yen.search(whole)).doesNotThrowAnyException();
+        }
+
+        @Test
+        @DisplayName("max price above the upper bound, including huge exponents")
+        void maxPriceTooLarge() {
+            for (String value : List.of("1000000000.01", "1E+200000")) {
+                var query = new SearchFlightsQuery(null, null, null, new BigDecimal(value), null, null, null, null, null);
+                assertThatThrownBy(() -> service.search(query)).as(value)
+                        .isInstanceOf(InvalidRequestException.class)
+                        .extracting(e -> ((InvalidRequestException) e).fieldErrors(), MAP).containsKey("maxPrice");
+            }
+        }
+
+        @Test
+        @DisplayName("max price at the bounds, with trailing zeros or an exponent, is accepted")
+        void maxPriceAtBounds() {
+            for (String value : List.of("1000000000", "54.100", "1E+3", "0.01")) {
+                var query = new SearchFlightsQuery("MAD", "BCN", DAY, new BigDecimal(value), null, null, null, null, null);
+                assertThatCode(() -> service.search(query)).as(value).doesNotThrowAnyException();
+            }
         }
 
         @Test

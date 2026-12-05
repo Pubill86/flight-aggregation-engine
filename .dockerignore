@@ -1,0 +1,10 @@
+**/target/
+**/node_modules/
+frontend/
+docs/
+delivery-files/
+scripts/
+.git/
+.claude/
+.idea/
+*.iml

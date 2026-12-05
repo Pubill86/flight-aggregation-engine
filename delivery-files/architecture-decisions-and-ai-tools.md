@@ -23,6 +23,7 @@ to [`docs/decisions/quorum-log.md`](../docs/decisions/quorum-log.md).
 | 13 | A 16 MiB size budget end to end (provider body, Kafka record, topic `max.message.bytes`). | Kafka's 1 MB default rejected large provider answers (MEDIUM M1 at #9). | [0005](../docs/adr/0005-simplified-kafka-pipeline.md) | #9–10 |
 | 14 | The mock providers are built in-house, with documented contracts and fault injection. | None were provided, and the brief forbids inventing contracts silently. | [providers](../docs/providers/README.md) | #4–6 |
 | 15 | REST API on Spring MVC with virtual threads, RFC 9457 problem details, OpenAPI. SSE for job progress and live offer changes: bounded queue per stream, streams capped per instance, job streams re-read the job so any instance can serve them. Money as decimal strings. | The use cases block, so a servlet stack is simpler than reactive. A stalled browser must never stall the pipeline (veto at #11). Clients must never round prices. | [0008](../docs/adr/0008-rest-api-and-sse.md) | #11 (vetoed), #12 |
+| 16 | `docker compose up --build` runs the whole stack: one multi-stage image per Maven module, nginx serving the dashboard and proxying `/api` (one origin, buffering off for SSE), health-ordered start-up, resource limits. Business metrics (providers, retries, circuits, ingestion counters, dead letters, cache, queries) and correlation ids in JSON logs; k6 scenarios and a k6 browser smoke test. | The brief's single-command boot; the spec's observability and performance requirements; the Phase 5 entry criteria from the Phase 4 gate. | [0009](../docs/adr/0009-compose-stack-and-observability.md) | D3 approved (#15) |
 
 Other differences from the specification and the phase plan:
 [`docs/architecture/design-review.md`](../docs/architecture/design-review.md).
@@ -68,7 +69,7 @@ Every non-trivial change is decided by a vote of the agents
   failing or skipped test.
 - After two rounds without quorum, the decision escalates to the human owner.
 
-Effect so far: 4 of 13 votes were vetoed (#4, #7, #9, #11). Each veto produced a fix
+Effect so far: 4 of 15 votes were vetoed (#4, #7, #9, #11). Each veto produced a fix
 and a regression test before approval.
 
 ### Prompting workflow
@@ -95,6 +96,10 @@ and a regression test before approval.
 | 2026-12-04 | Phase 3 approved (infrastructure, Kafka pipeline) after the H1 and M1 fixes. |
 | 2026-12-05 | Documentation audit. Delivery files created; 504 tests passing. |
 | 2026-12-05 | Phase 4 started: REST API, SSE and OpenAPI (ADR-0008). D2 round 1 vetoed (4 HIGH findings); revision 2 implemented test-first; 546 tests passing. |
-| 2026-12-05 | ADR-0008 accepted after round-2 fixes (quorum #12): the SSE overflow close no longer blocks the publisher, job events are ordered under one lock, CORS is off by default. 548 tests passing. |
+| 2026-12-05 | ADR-0008 accepted after round-2 fixes (quorum #12): the SSE overflow close no longer blocks the publisher, job events are ordered under one lock, CORS is off by default. 548 tests passing (corrected to 544 below). |
 | 2026-12-05 | React + TypeScript dashboard (`frontend/`): API client, hooks for job, search, live changes and provider health; checked against the running engine. The dashboard needs no CORS: the Vite dev server proxies `/api`. |
 | 2026-12-05 | Phase 4 gate approved (quorum #13) after the conditions were fixed: job follow-up ignores stale answers and polls one request at a time, refused change streams are reopened with back-off, non-JSON responses become errors, the "Lowest price" marker only shows when it is provably right. 548 backend and 48 dashboard tests passing. |
+| 2026-12-05 | Test-count correction: the backend has 544 tests (infrastructure 97 unit + 84 IT); 548 counted two stale surefire reports. Correction note added to the quorum log. API examples added: `docs/api/curl-examples.md` and a Postman collection. |
+| 2026-12-05 | Fixes from live testing: `maxPrice` bounded (1,000,000,000, at most 2 decimals; a huge exponent built a giant filter hash and above PostgreSQL's limit returned an empty page); `/actuator/prometheus` exposed (registry dependency was missing); the raw-offer consumer uses the configured group `flights-ingestion` (the listener id overrode it). ADR-0008 updated. |
+| 2026-12-05 | Phase 5 (ADR-0009, proposed): Dockerfiles, `docker-compose.yml` with nginx single origin, Prometheus and Grafana profile; metrics and correlation ids; k6 scenarios up to 1M offers and a browser smoke test (`perf/`). Dashboard fix: an empty list loads the offers ingested after the job ended instead of announcing them. |
+| 2026-12-05 | Phase 5 gate approved (quorum #14–15); ADR-0009 accepted. Compose ports bound to `127.0.0.1` and Grafana read-only; the perf seed keeps the current rates version so maintenance no longer removes seeded rows; the dashboard drops a pending empty-list reload on a new search or unmount. New `docs/architecture/data-model.md`: tables, Kafka topics, Redis keys and API contracts with diagrams. 560 backend and 53 dashboard tests passing. |

@@ -32,6 +32,11 @@ import com.ota.flights.infrastructure.cache.RedisSearchCache;
 import com.ota.flights.infrastructure.events.ApplicationEventJobNotifier;
 import com.ota.flights.infrastructure.messaging.OutboxRelay;
 import com.ota.flights.infrastructure.provider.ProviderClients;
+import com.ota.flights.infrastructure.observability.FlightsMetrics;
+import com.ota.flights.infrastructure.observability.LogContext;
+import com.ota.flights.infrastructure.observability.MeteredIngestFlightsUseCase;
+import com.ota.flights.infrastructure.observability.MeteredSearchCache;
+import com.ota.flights.application.port.in.IngestFlightsUseCase;
 import com.ota.flights.infrastructure.provider.ProviderProperties;
 import com.ota.flights.infrastructure.scheduling.MaintenanceRunner;
 import org.springframework.context.ApplicationEventPublisher;
@@ -75,8 +80,8 @@ public class ApplicationConfiguration {
     // --- adapters not covered by other configurations -----------------------------------------------------------
 
     @Bean
-    RedisSearchCache searchCache(StringRedisTemplate redis) {
-        return new RedisSearchCache(redis);
+    SearchCachePort searchCache(StringRedisTemplate redis, FlightsMetrics metrics) {
+        return new MeteredSearchCache(new RedisSearchCache(redis), metrics);
     }
 
     @Bean
@@ -98,9 +103,15 @@ public class ApplicationConfiguration {
 
     @Bean(destroyMethod = "shutdownNow")
     ThreadPoolExecutor aggregationExecutor(FlightsProperties p) {
+        // Jobs log with the correlation id of the request that started them.
         var executor = new ThreadPoolExecutor(p.aggregationThreads(), p.aggregationThreads(), 60, TimeUnit.SECONDS,
                 new ArrayBlockingQueue<>(p.aggregationQueue()), Thread.ofPlatform().name("aggregation-", 0).factory(),
-                new ThreadPoolExecutor.AbortPolicy());
+                new ThreadPoolExecutor.AbortPolicy()) {
+            @Override
+            public void execute(Runnable task) {
+                super.execute(LogContext.propagate(task));
+            }
+        };
         executor.allowCoreThreadTimeOut(true);
         return executor;
     }
@@ -115,13 +126,14 @@ public class ApplicationConfiguration {
     }
 
     @Bean
-    IngestFlightsService ingestFlightsService(FlightAggregationService aggregation, ProviderOfferRepository providerOffers,
+    IngestFlightsUseCase ingestFlightsService(FlightAggregationService aggregation, ProviderOfferRepository providerOffers,
                                               FlightOfferRepository flightOffers, ProviderSnapshotRepository snapshots,
                                               ProcessedEventRepository processedEvents, IdempotencyGuard guard,
                                               UnitOfWork unitOfWork, SearchCachePort cache, OfferChangeNotifier notifier,
-                                              Clock clock, FlightsProperties p) {
-        return new IngestFlightsService(aggregation, providerOffers, flightOffers, snapshots, processedEvents, guard,
-                unitOfWork, cache, notifier, clock, IdempotencySettings.defaults(), new QuoteFreshness(p.quoteMaxAge()));
+                                              Clock clock, FlightsProperties p, FlightsMetrics metrics) {
+        return new MeteredIngestFlightsUseCase(new IngestFlightsService(aggregation, providerOffers, flightOffers,
+                snapshots, processedEvents, guard, unitOfWork, cache, notifier, clock, IdempotencySettings.defaults(),
+                new QuoteFreshness(p.quoteMaxAge())), metrics);
     }
 
     @Bean
