@@ -5,7 +5,7 @@ import com.ota.flights.domain.model.ProviderId;
 import java.util.concurrent.CompletableFuture;
 
 /**
- * Driven port to one GDS provider. Implementations (WebClient adapters) are non-blocking, apply their own
+ * Driven port to one provider. Implementations (WebClient adapters) are non-blocking, apply their own
  * timeout/retry/circuit-breaker/bulkhead policies, never apply markup, and complete the future
  * exceptionally on provider failure. They should not throw synchronously; the caller tolerates it anyway.
  * <p>

@@ -1,0 +1,425 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Flight Engine Flows</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Libre+Caslon+Text:wght@400;700&family=Inter:wght@400;500;600&display=swap" rel="stylesheet">
+<style>
+/* VOICE work: an engineering reference read by reviewers of the assignment
+   IDEA a central-bank style bulletin: one systems chart, a ruled row of figures, then calm sections
+   PICTURE the full functional diagram, every component and labelled hop, with a flow selector that lights one route
+   COLOUR white ground, ink, deep teal for Kafka and the highlighted route, PostgreSQL blue, Redis red as tech colours
+   TYPE Libre Caslon Text for headings, Inter for text and diagram labels
+   LAYOUT title and finding across the top, figures row, diagram full width (scrolls inside its frame on phones), flows below */
+:root{color-scheme:light dark;--bg:light-dark(#ffffff,#0d1416);--ink:light-dark(#14161a,#e7eded);--ink2:light-dark(#3b4247,#b9c4c6);--mut:light-dark(#6b7479,#8a979a);--rule:light-dark(#d9dee0,#27333a);--teal:light-dark(#0b5d63,#5cc3ca);--blue:light-dark(#336791,#8cb3da);--red:light-dark(#b3261e,#f08b82);--zone:light-dark(#f4f7f7,#111c1f);--svcf:light-dark(#ffffff,#152226);--kf:light-dark(#e6f1f1,#0f2a2c);--pf:light-dark(#edf2f8,#13202d);--rf:light-dark(#fbeceb,#2a1615);--df:light-dark(#f1f1ee,#1b2124)}
+:root[data-theme=light]{color-scheme:light}:root[data-theme=dark]{color-scheme:dark}
+*{box-sizing:border-box;min-width:0}
+html{scroll-padding-top:72px}
+body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.6 Inter,system-ui,sans-serif;overflow-x:clip}
+.band{padding-block:clamp(28px,4vw,56px);padding-inline:max(5vw,16px)}
+.wrap{max-width:1240px;margin:0 auto}
+h1,h2,h3{font-family:"Libre Caslon Text",Georgia,serif;font-weight:700;letter-spacing:-.01em;line-height:1.1;text-wrap:balance}
+h1{font-size:clamp(32px,4.4vw,48px);margin:0 0 14px;max-width:24ch}
+h2{font-size:clamp(26px,3vw,34px);margin:0 0 10px}
+h3{font-size:21px;margin:30px 0 8px}
+p{max-width:72ch;margin:0 0 12px}
+.lead{font-size:18px;color:var(--ink2);max-width:76ch}
+.top{border-top:6px solid var(--teal)}
+.figs{display:grid;grid-template-columns:repeat(auto-fit,minmax(9.5em,1fr));border-top:1px solid var(--ink);border-bottom:1px solid var(--rule);margin:22px 0 18px}
+.figs div{padding:12px 14px 12px 0;border-right:1px solid var(--rule)}
+.figs b{display:block;font:700 clamp(22px,2.6vw,30px)/1.1 "Libre Caslon Text",Georgia,serif;white-space:nowrap}
+.figs span{font-size:13.5px;color:var(--ink2)}
+.bar{display:flex;flex-wrap:wrap;gap:8px;margin:4px 0 12px}
+.bar button{font:500 15px Inter,sans-serif;min-height:44px;padding:0 16px;border:1px solid var(--rule);border-radius:22px;background:var(--bg);color:var(--ink);cursor:pointer}
+.bar button[aria-pressed=true]{background:var(--teal);border-color:var(--teal);color:var(--bg)}
+.bar button:focus-visible{outline:3px solid var(--teal);outline-offset:2px}
+.frame{overflow-x:auto;border:1px solid var(--rule);border-radius:6px;background:var(--bg)}
+#arch{display:block;width:100%;min-width:1000px;height:auto;color:var(--mut)}
+#arch .zone{fill:var(--zone)}
+#arch text.z{font:600 12.5px Inter,sans-serif;fill:var(--mut)}
+#arch .node rect{fill:var(--svcf);stroke:var(--ink2);stroke-width:1.2}
+#arch .node.kafka>rect{fill:var(--kf);stroke:var(--teal)}
+#arch .node.redis>rect{fill:var(--rf);stroke:var(--red)}
+#arch .node.pg>rect{fill:var(--pf);stroke:var(--blue)}
+#arch .node.dom>rect{fill:var(--df)}
+#arch .node.ext>rect{fill:var(--bg);stroke:var(--mut)}
+#arch .node.ph4>rect{stroke-dasharray:5 4}
+#arch .chip rect{fill:var(--bg);stroke:var(--blue);stroke-width:1}
+#arch text.t{font:600 14px Inter,sans-serif;fill:var(--ink)}
+#arch text.l{font:12.5px Inter,sans-serif;fill:var(--ink2)}
+#arch text.c{font:12px ui-monospace,Menlo,Consolas,monospace;fill:var(--ink)}
+#arch .arrow path{fill:none;stroke:currentColor;stroke-width:1.5;marker-end:url(#ah)}
+#arch .arrow.dash path{stroke-dasharray:5 4}
+#arch .arrow.on path{stroke:var(--teal);stroke-width:2.6;marker-end:url(#ahOn)}
+#arch .node.on>rect{stroke-width:2.4}
+#arch text.al{font:500 12px Inter,sans-serif;fill:var(--ink2);paint-order:stroke;stroke:var(--bg);stroke-width:4px}
+#arch .off{opacity:.13}
+#arch .node,#arch .arrow{transition:opacity .25s}
+@media (prefers-reduced-motion:reduce){#arch .node,#arch .arrow{transition:none}}
+.legend{display:flex;flex-wrap:wrap;gap:6px 18px;font-size:13.5px;color:var(--ink2);margin:10px 0 0}
+.legend i{display:inline-block;width:14px;height:14px;border-radius:3px;border:1.5px solid;vertical-align:-2px;margin-right:6px}
+figcaption{font-size:14px;color:var(--ink2);margin-top:8px;max-width:90ch}
+.toc{display:flex;gap:6px 18px;flex-wrap:wrap;border-bottom:1px solid var(--rule);padding:10px max(5vw,16px);font-size:14.5px;background:var(--bg)}
+.toc a{color:var(--teal);text-decoration:none;white-space:nowrap}
+.toc a:hover{text-decoration:underline}
+@media(min-width:900px){.toc{position:sticky;top:0;z-index:2}}
+section.flow{border-top:1px solid var(--rule)}
+.tag{display:inline-block;font:600 13px Inter,sans-serif;color:var(--teal);margin-bottom:6px}
+.route{list-style:none;display:flex;flex-wrap:wrap;gap:6px 0;padding:0;margin:12px 0 18px}
+.route li{display:flex;align-items:center;font-size:14px}
+.route li span{border:1px solid var(--rule);border-radius:4px;padding:5px 10px;background:var(--zone);white-space:nowrap}
+.route li span.k{border-color:var(--teal);background:var(--kf)}
+.route li span.p{border-color:var(--blue);background:var(--pf)}
+.route li span.r{border-color:var(--red);background:var(--rf)}
+.route li+li::before{content:"";width:22px;height:1.5px;background:var(--mut);margin:0 4px;position:relative}
+.cols{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1fr);gap:8px 40px}
+@media(max-width:860px){.cols{grid-template-columns:minmax(0,1fr)}}
+ol.steps{padding-left:22px;margin:0 0 12px}
+ol.steps li{margin-bottom:7px}
+ol.steps ol{list-style:lower-alpha;padding-left:20px;margin-top:4px}
+code{font:14px ui-monospace,Menlo,Consolas,monospace;background:var(--zone);padding:1px 4px;border-radius:3px;overflow-wrap:anywhere}
+.scroll{overflow-x:auto}
+table{border-collapse:collapse;width:100%;font-size:15px;margin:8px 0 6px}
+th{text-align:left;font-weight:600;border-bottom:1.5px solid var(--ink);padding:8px 10px 8px 0;vertical-align:bottom}
+td{border-bottom:1px solid var(--rule);padding:9px 12px 9px 0;vertical-align:top}
+td:first-child{font-weight:600;width:22%}
+.note{font-size:14px;color:var(--ink2)}
+footer{border-top:6px solid var(--teal);font-size:14px;color:var(--ink2)}
+@media(max-width:600px){table{font-size:14px}.stack thead{display:none}.stack tr{display:grid;padding-block:10px;border-bottom:1px solid var(--rule)}.stack td{border:0;padding:3px 0;width:auto}.stack td::before{content:attr(data-l);display:block;font:600 12.5px Inter,sans-serif;color:var(--mut)}}
+</style>
+<script>new MutationObserver(()=>{for(const c of document.querySelectorAll('.stack td:not([data-l])')){let i=0,p=c;while(p=p.previousElementSibling)i+=p.colSpan;c.dataset.l=c.closest('table').rows[0].cells[i]?.textContent||''}}).observe(document,{childList:true,subtree:true})</script>
+</head>
+<body>
+<header class="band top"><div class="wrap">
+<p role="note" style="border:1px solid var(--rule);padding:.5rem .75rem;border-radius:6px"><strong>Phase 3 snapshot.</strong> This page describes the engine before Phase 4. The REST API, SSE and the React dashboard now exist: see ADR-0008 and the README.</p>
+<h1>Every offer travels provider → Kafka → PostgreSQL → Redis, and every hop can be repeated safely</h1>
+<p class="lead">The engine is one Spring Boot deployable built from four Maven modules. An aggregation job fans out to three providers under a 12 s deadline and publishes each complete answer to Kafka. One consumer applies it to a PostgreSQL read model under advisory locks. Searches read that model through a Redis cache that the system can lose without failing. Retries, redeliveries and replays are all safe, because each layer is idempotent. This page describes the state after the Phase 3 gate (commit <code>8feedab</code>): REST and SSE endpoints come in Phase 4.</p>
+<div class="figs">
+<div><b>3</b><span>providers: JSON, XML, CSV</span></div>
+<div><b>12 s</b><span>fan-out deadline per job</span></div>
+<div><b>10.5 s</b><span>worst-case provider call (5 s + 0.5 s + 5 s)</span></div>
+<div><b>6</b><span>partitions per Kafka topic</span></div>
+<div><b>16 MiB</b><span>size budget, body to record</span></div>
+<div><b>60 s</b><span>search cache TTL</span></div>
+<div><b>499</b><span>tests passing, 80 on real containers</span></div>
+</div>
+<div class="bar" role="group" aria-label="Highlight a flow on the diagram">
+<button type="button" data-flow="all" aria-pressed="true">All flows</button>
+<button type="button" data-flow="a" aria-pressed="false">A · Aggregate</button>
+<button type="button" data-flow="b" aria-pressed="false">B · Ingest</button>
+<button type="button" data-flow="c" aria-pressed="false">C · Search</button>
+<button type="button" data-flow="d" aria-pressed="false">D · Propagate</button>
+<button type="button" data-flow="e" aria-pressed="false">E · Failures and replay</button>
+<button type="button" data-flow="f" aria-pressed="false">F · Maintenance</button>
+</div>
+<figure style="margin:0">
+<div class="frame"><svg id="arch" viewBox="0 0 1280 800" role="img" aria-label="Functional diagram: providers feed the aggregation job, which publishes batches to Kafka; a listener ingests them into PostgreSQL with Redis as idempotency guard and search cache; an outbox relay publishes changes; maintenance runs on a schedule."></svg></div>
+<div class="legend">
+<span><i style="border-color:var(--ink2);background:var(--svcf)"></i>Application service or adapter</span>
+<span><i style="border-color:var(--teal);background:var(--kf)"></i>Kafka topic</span>
+<span><i style="border-color:var(--blue);background:var(--pf)"></i>PostgreSQL</span>
+<span><i style="border-color:var(--red);background:var(--rf)"></i>Redis</span>
+<span><i style="border-color:var(--ink2);background:var(--df)"></i>Domain (pure Java)</span>
+<span><i style="border-color:var(--mut);border-style:dashed"></i>External or Phase 4</span>
+</div>
+<figcaption>The whole system in one picture. Pick a flow above to light its route. On a phone the diagram scrolls sideways inside its frame.</figcaption>
+</figure>
+</div></header>
+
+<nav class="toc scroll" aria-label="Sections">
+<a href="#map">Components</a><a href="#flow-a">A · Aggregate</a><a href="#flow-b">B · Ingest</a><a href="#flow-c">C · Search</a><a href="#flow-d">D · Propagate</a><a href="#flow-e">E · Failures</a><a href="#flow-f">F · Maintenance</a><a href="#decisions">Cross-cutting decisions</a><a href="#open">Not built yet</a>
+</nav>
+
+<section class="band" id="map"><div class="wrap">
+<h2>Each component has one job, and only the adapters touch technology</h2>
+<p>The dependency rule <code>infrastructure → application → domain</code> is enforced by the Maven POMs and by ArchUnit tests in every module (ADR-0001). The domain holds the business rules in plain Java. The application holds the use cases and the ports they need. The infrastructure implements those ports with Spring, Kafka, Redis, PostgreSQL and WebClient.</p>
+<div class="scroll"><table class="stack">
+<thead><tr><th>Component</th><th>Module</th><th>Technology</th><th>Responsibility</th></tr></thead>
+<tbody>
+<tr><td>FlightAggregationService</td><td>domain</td><td>Java 25 only</td><td>Validate itineraries (ADR-0006), fingerprint and group offers (ADR-0002), convert currency, add markup and round (ADR-0003), pick the cheapest offer in each group.</td></tr>
+<tr><td>AggregateFlightsService, ProviderFanOut</td><td>application</td><td>bounded thread pool, injected time source</td><td>Runs an asynchronous job per route: calls every provider concurrently, keeps partial results, publishes one batch per provider.</td></tr>
+<tr><td>IngestFlightsService, GroupReaggregator</td><td>application</td><td>ports only</td><td>Applies a batch exactly once in effect: idempotency, freshness, group locks, re-aggregation, outbox.</td></tr>
+<tr><td>SearchFlightsService</td><td>application</td><td>ports only</td><td>Filtered keyset pages with signed cursors, cache-aside.</td></tr>
+<tr><td>MaintenanceService</td><td>application</td><td>ports only</td><td>Expiry, departed purge, re-pricing, stuck jobs, housekeeping.</td></tr>
+<tr><td>HttpFlightProvider and parsers</td><td>infrastructure</td><td>WebClient (Reactor Netty), Resilience4j, Jackson 3, secure DOM</td><td>Talk to Alpha (JSON), Beta (XML) and Gamma (streamed CSV) and turn their answers into domain offers.</td></tr>
+<tr><td>Kafka adapters</td><td>infrastructure</td><td>Spring Kafka, Apache Kafka 3.9</td><td>Raw batch publisher, RawOfferListener, error handler and DLQ, DeadLetterReplayer, outbox sink.</td></tr>
+<tr><td>Jdbc repositories, SpringUnitOfWork</td><td>infrastructure</td><td>PostgreSQL 17, Spring JDBC, Flyway</td><td>Read model, quotes, jobs, processed events, snapshots, outbox; transactions and advisory locks.</td></tr>
+<tr><td>RedisIdempotencyGuard, RedisSearchCache</td><td>infrastructure</td><td>Redis 7, Lettuce, Lua scripts</td><td>Fast duplicate filter and search page cache, both optional.</td></tr>
+<tr><td>OutboxRelay, MaintenanceRunner</td><td>infrastructure</td><td>Spring scheduling, PostgreSQL advisory locks</td><td>Background work that runs on exactly one instance at a time.</td></tr>
+<tr><td>mock-providers</td><td>standalone app</td><td>Spring Boot on port 8090</td><td>Test double for the three GDS providers, with fault injection. Nothing depends on it.</td></tr>
+</tbody></table></div>
+</div></section>
+
+<section class="band flow" id="flow-a"><div class="wrap">
+<span class="tag">Flow A · Aggregate</span>
+<h2>A job asks all three providers at once and keeps what returns within 12 s</h2>
+<ol class="route"><li><span>API client</span></li><li><span>AggregateFlightsService</span></li><li><span>ProviderFanOut</span></li><li><span>HttpFlightProvider × 3</span></li><li><span>Parsers</span></li><li><span class="k">flight.raw</span></li><li><span class="p">aggregation_job</span></li></ol>
+<div class="cols"><div>
+<ol class="steps">
+<li><code>start(origin, destination, date)</code> validates the request, saves a <b>PENDING</b> job in <code>aggregation_job</code> and returns at once. The work runs on a bounded <code>ThreadPoolExecutor</code>. When the pool is full, the job is recorded as FAILED with "capacity exhausted" instead of queueing without limit.</li>
+<li>The job turns <b>RUNNING</b>. <code>ProviderFanOut</code> calls every provider concurrently under one 12 s deadline, measured by an injected timer. A provider that misses the deadline is cancelled, and the cancellation reaches the socket: the Reactor subscription is disposed and the HTTP exchange aborts.</li>
+<li>Each <code>HttpFlightProvider</code> makes the call. Attempts are layered from the inside out:
+<ol><li>WebClient over a pooled Reactor Netty client: 1 s connect timeout, 16 MiB body cap.</li><li>5 s timeout per attempt.</li><li>One retry after 500 ms, only for timeouts, connection errors and 5xx answers. A 4xx answer is never retried.</li><li>Circuit breaker: opens at a 50 % failure rate over 20 calls, then waits 30 s.</li><li>Bulkhead: at most 100 concurrent calls, with zero wait.</li></ol></li>
+<li>The parsers turn each answer into domain offers:
+<ol><li>Alpha JSON is read with exact decimals.</li><li>Beta XML is read with a hardened DOM parser (no DOCTYPE, no external entities).</li><li>Gamma CSV is parsed line by line as the body streams in.</li></ol>
+A record that breaks a value-object rule, or belongs to another route, is <b>counted as malformed</b> and skipped. It never fails the whole answer.</li>
+<li>Each provider's complete answer becomes one <code>OfferBatch</code> v1: event id, provider, route, correlation id, <code>fetchedAt</code>. The batch is published to <code>flight.raw</code> with the route as key. The send waits for the broker's acknowledgement (<code>acks=all</code>, idempotent producer). If the publish fails, only that provider is marked FAILED.</li>
+<li>The job ends <b>COMPLETED</b>, <b>PARTIAL</b> or <b>FAILED</b>, with an outcome per provider: offers received, malformed count, success or failure. A job left RUNNING by a crash is failed later by maintenance (Flow F).</li>
+</ol>
+</div><div>
+<div class="scroll"><table class="stack">
+<thead><tr><th>Decision</th><th>Why</th><th>Trade-off</th></tr></thead>
+<tbody>
+<tr><td>Asynchronous job</td><td>A client is not held for up to 12 s, and one slow provider cannot block the others.</td><td>Clients must poll the job or subscribe to SSE (Phase 4) to see the result.</td></tr>
+<tr><td>Resilience4j as reactive operators, not <code>@CircuitBreaker</code>/<code>@Retry</code> annotations</td><td>The order (timeout, then retry, then circuit breaker, then bulkhead) is explicit and the same for every provider. It works with WebClient and with cancellation, and it is tested without Spring AOP proxies.</td><td>A little more code than annotations. Settings are wired by hand from <code>flights.providers.*</code>.</td></tr>
+<tr><td>Time budget checked at startup</td><td>The worst case (5 s + 0.5 s + 5 s = 10.5 s) must fit the 12 s deadline. Invalid settings fail fast.</td><td>One retry only: a provider whose two attempts both time out has no third chance.</td></tr>
+<tr><td>Bulkhead with zero wait</td><td>Under overload, a call fails immediately instead of queueing behind slow ones.</td><td>Bursts above 100 concurrent calls lose those providers' results for that job.</td></tr>
+<tr><td>Publish to Kafka instead of writing to the database</td><td>Fetching is decoupled from ingestion, bursts are absorbed, and every batch can be replayed.</td><td>Eventual consistency: results appear once the consumer has applied them.</td></tr>
+<tr><td>A batch is a provider's complete answer</td><td>Snapshot semantics: quotes missing from a newer batch can be withdrawn safely.</td><td>Large messages, hence the 16 MiB budget. A bigger answer fails loudly; it is never silently cut.</td></tr>
+</tbody></table></div>
+</div></div>
+</div></section>
+
+<section class="band flow" id="flow-b"><div class="wrap">
+<span class="tag">Flow B · Ingest</span>
+<h2>Ingestion applies each batch once in effect, even when Kafka delivers it twice</h2>
+<ol class="route"><li><span class="k">flight.raw</span></li><li><span>RawOfferListener</span></li><li><span class="r">Redis guard</span></li><li><span class="p">processed_event</span></li><li><span class="p">one transaction</span></li><li><span>Domain</span></li><li><span class="p">read model + outbox</span></li><li><span class="r">cache eviction</span></li></ol>
+<div class="cols"><div>
+<ol class="steps">
+<li><code>RawOfferListener</code> (3 consumers, manual acknowledgement) decodes the <code>OfferBatch</code>. A record it cannot decode is non-retryable and goes to Flow E.</li>
+<li><b>Fast duplicate check</b>: the Redis guard tries <code>SET NX PX</code> on <code>idem:v1:&lt;eventId&gt;</code> with an owner token.
+<ol><li>Already completed: the batch is acknowledged as a duplicate.</li><li>Another consumer holds it: <code>nack(1 s)</code> re-seeks the record without using up the retry budget.</li></ol></li>
+<li><b>Durable duplicate check</b>: if <code>processed_event</code> already has the event id, the batch is a duplicate.</li>
+<li>One transaction at READ COMMITTED, with <code>SET LOCAL lock_timeout 5s</code>:
+<ol><li><b>Freshness</b>: a batch older than 6 h, or older than the provider's latest snapshot for the route (<code>provider_route_snapshot</code>), is recorded as STALE and changes nothing else.</li><li><b>Locks</b>: <code>pg_advisory_xact_lock</code> on every affected offer group, sorted, in one statement. Locking repeats until no quote has moved to an unlocked group.</li><li><b>Per-quote guard</b>: a quote whose stored version is newer is dropped.</li><li><b>Withdrawal</b>: this provider's quotes on this route that the newer snapshot no longer contains are deleted.</li><li><b>Domain</b>: validate, fingerprint, group, convert to EUR, add the 5 % markup, round to cents, pick the cheapest offer with a deterministic tie-break.</li><li><b>Write</b>: upsert <code>provider_offer</code>, diff <code>flight_offer</code>, insert each change into <code>outbox_event</code>, insert <code>processed_event</code>. Its primary key makes a duplicate commit roll back.</li></ol></li>
+<li>After the commit, the Redis reservation is marked complete (kept 24 h) and the changed routes' search pages are evicted (Flow C). Then the offset is acknowledged.</li>
+</ol>
+<p class="note">In-process mode (<code>flights.pipeline.mode=in-process</code>) replaces Kafka with Spring application events, for local runs without a broker. The use case is the same.</p>
+</div><div>
+<div class="scroll"><table class="stack">
+<thead><tr><th>Decision</th><th>Why</th><th>Trade-off</th></tr></thead>
+<tbody>
+<tr><td>At-least-once delivery plus idempotency</td><td>Kafka exactly-once cannot cover the PostgreSQL write. Instead, a redelivery changes nothing: the <code>processed_event</code> key is the source of truth.</td><td>Every write path must be idempotent, and the tests must prove it (redelivery and consumer-restart system tests).</td></tr>
+<tr><td>Redis guard in front of PostgreSQL</td><td>Rejects duplicates and concurrent copies of the same batch without a database round trip.</td><td>It is optional: when Redis is down, ingestion relies on the durable check alone. Tokens are kept per thread, so a reservation that expired cannot release another thread's reservation.</td></tr>
+<tr><td><code>flight.raw</code> keyed by route</td><td>Batches for one route reach one partition in order, which reduces lock contention.</td><td>Ordering is not the correctness mechanism: quotes can move between routes, so the locks still decide.</td></tr>
+<tr><td>Advisory locks per offer group, not SERIALIZABLE</td><td>Concurrent Alpha and Beta batches for one group cannot lose an update. Verified by a Testcontainers test with mutation checks.</td><td>Groups found in a later locking round can deadlock across rounds. PostgreSQL detects it (40P01), the error is transient and the batch is retried: it costs latency, never correctness.</td></tr>
+<tr><td>READ COMMITTED isolation</td><td>Reads made after the lock see the previous holder's commit.</td><td>Correctness depends on the lock-then-read order, which is documented in ADR-0007 and enforced in code.</td></tr>
+<tr><td>Snapshot high-water mark and per-quote <code>fetched_at</code></td><td>Replays and late batches cannot bring withdrawn quotes back.</td><td>One extra row per provider and route, purged once the date has passed.</td></tr>
+<tr><td>Transactional outbox</td><td>Change events commit atomically with the read model. No dual write.</td><td>Changes are published a little later (Flow D), and the outbox table must be purged.</td></tr>
+</tbody></table></div>
+</div></div>
+</div></section>
+
+<section class="band flow" id="flow-c"><div class="wrap">
+<span class="tag">Flow C · Search</span>
+<h2>Search pages come from Redis when warm and from one indexed PostgreSQL query when not</h2>
+<ol class="route"><li><span>API client</span></li><li><span>SearchFlightsService</span></li><li><span>Cursor check</span></li><li><span class="r">Redis page</span></li><li><span class="p">keyset query</span></li><li><span class="r">cache put</span></li></ol>
+<div class="cols"><div>
+<ol class="steps">
+<li>The query (origin, destination, date, max price, carrier, sort, page size) is validated. The filters are hashed.</li>
+<li>A cursor, if present, is decoded and verified: an HMAC-SHA256 signature, the version, the sort and the filter hash must all match. A tampered cursor, or one reused with other filters, is rejected (HTTP 400 in Phase 4).</li>
+<li>The cache key <code>search:v1:&lt;origin&gt;:&lt;destination&gt;:&lt;date&gt;:&lt;filterHash&gt;:&lt;size&gt;:&lt;cursor&gt;</code> is read with one Lua call. The call resolves the route's generation counter and reads <code>&lt;key&gt;#g&lt;generation&gt;</code>. A hit is returned and marked as cached.</li>
+<li>On a miss, one keyset query runs: <code>(final_price, id) &gt; (:lastPrice, :lastId)</code>, ordered, with <code>LIMIT size + 1</code>. It uses the index <code>(origin, destination, departure_date, final_amount, id)</code>. Departed offers are excluded at query time.</li>
+<li>The next cursor is signed, and the page is stored with a 60 s TTL. Any Redis error turns into an uncached search.</li>
+<li><b>Invalidation</b>: after an ingestion or maintenance change, each changed route's counter and the wildcard counter are incremented with one Lua call. Old pages become unreachable and expire on their own.</li>
+</ol>
+</div><div>
+<div class="scroll"><table class="stack">
+<thead><tr><th>Decision</th><th>Why</th><th>Trade-off</th></tr></thead>
+<tbody>
+<tr><td>Keyset pagination, not offset (ADR-0004)</td><td>Page 1000 costs the same as page 1, and inserts do not shift pages.</td><td>No jumping to page N. The sort key must be unique (price plus offer id).</td></tr>
+<tr><td>Opaque, signed cursors</td><td>Clients cannot forge positions or mix a cursor with other filters.</td><td>The secret (<code>flights.cursor-secret</code>) must be shared by all instances and rotated with care.</td></tr>
+<tr><td>Cache-aside, Redis optional</td><td>Hot routes are served from memory, and a Redis outage only costs speed.</td><td>Results can be up to 60 s stale, plus a narrow race: a search that read the database just before an eviction can cache the old page.</td></tr>
+<tr><td>Eviction by generation counter, not by key scan</td><td>The cost depends on the changed routes, not on the size of the keyspace. Scanning would also walk the idempotency keys: the Phase 3 gate vetoed that design (finding H1).</td><td>Eviction policy and Redis Cluster readiness are open: see tracked items <a href="#open">N1 and N2</a>.</td></tr>
+<tr><td>Searches without a full route are dropped on every change</td><td>Such a page may contain any route, so dropping it is the only safe option.</td><td>Under load these pages will rarely be warm. To be measured with k6 in Phase 5.</td></tr>
+</tbody></table></div>
+</div></div>
+</div></section>
+
+<section class="band flow" id="flow-d"><div class="wrap">
+<span class="tag">Flow D · Propagate</span>
+<h2>Committed changes leave through the outbox, in order, on one relay</h2>
+<ol class="route"><li><span class="p">outbox_event</span></li><li><span>OutboxRelay</span></li><li><span class="k">flight.aggregated</span></li><li><span>SSE clients (Phase 4)</span></li></ol>
+<div class="cols"><div>
+<ol class="steps">
+<li>Each CREATED, UPDATED or REMOVED offer change was written to <code>outbox_event</code> in the ingestion or maintenance transaction. The change carries the offer id, route, first departure and old and new prices.</li>
+<li>Every 500 ms, <code>OutboxRelay</code> takes <code>pg_try_advisory_xact_lock</code>. Only one instance in the cluster relays; the others skip the round.</li>
+<li>It reads up to 500 unsent rows in id order and sends each <code>OfferChange</code> v1 to <code>flight.aggregated</code> with the offer id as key and an <code>x-change-id</code> header. It then marks the rows sent, and keeps looping while batches are full.</li>
+<li>Sent rows are purged after 1 day by maintenance. In in-process mode the sink is a Spring event instead of Kafka. Phase 4 adds the SSE broadcaster as the consumer.</li>
+</ol>
+</div><div>
+<div class="scroll"><table class="stack">
+<thead><tr><th>Decision</th><th>Why</th><th>Trade-off</th></tr></thead>
+<tbody>
+<tr><td>Outbox, not publish-after-commit</td><td>A crash between the commit and the publish cannot lose an event.</td><td>Changes reach Kafka about 0.5 s later. Polling costs one small query per tick.</td></tr>
+<tr><td>Single active relay, id order</td><td>Changes to an offer leave in commit order.</td><td>Throughput is limited to one relay. A relay that takes over may resend a few rows, so consumers deduplicate by change id.</td></tr>
+<tr><td>Key by offer id</td><td>Per-offer ordering on the consumer side.</td><td>No ordering across offers, which is not needed.</td></tr>
+<tr><td>Send inside the relay transaction</td><td>A row is marked sent only after the broker confirms it.</td><td>A pool connection stays open during the send (at most 10 s). Accepted with one relay.</td></tr>
+</tbody></table></div>
+</div></div>
+</div></section>
+
+<section class="band flow" id="flow-e"><div class="wrap">
+<span class="tag">Flow E · Failures and replay</span>
+<h2>Bad data goes to the dead-letter topic at once; a database outage makes the partition wait</h2>
+<ol class="route"><li><span class="k">flight.raw</span></li><li><span>Error handler</span></li><li><span class="k">flight.raw.dlq</span></li><li><span>DeadLetterReplayer</span></li><li><span class="k">flight.raw</span></li></ol>
+<div class="cols"><div>
+<ol class="steps">
+<li>When the listener throws, Spring Kafka's <code>DefaultErrorHandler</code> asks <code>FailureClassifier</code>, which walks the cause chain:
+<ol><li><b>Non-retryable</b> (malformed message, deserialization error): sent to the DLQ on the first delivery.</li><li><b>Transient</b> (database or connection failure, lock timeout, deadlock): retried <b>without limit</b>, with back-off from 1 s doubling to a 30 s cap. The partition waits.</li><li><b>Other</b> (an unexpected bug): 3 retries at 1 s, 2 s and 4 s, then the DLQ.</li></ol></li>
+<li>A dead letter goes to <code>flight.raw.dlq</code> <b>on the same partition</b> as its source. It keeps the original headers (event id, provider, correlation id) and adds <code>x-failure-class</code>, <code>x-delivery-attempts</code> and Spring's <code>kafka_dlt-*</code> headers: exception class and message, original topic, partition and offset.</li>
+<li><code>DeadLetterReplayer.replay(partition, offset)</code> reads that one record with its own consumer and commits nothing. It strips the failure headers and republishes the record unchanged to <code>flight.raw</code>, with the same event id. A replay is therefore idempotent, and a record older than 6 h is STALE by design. The HTTP endpoint for replay comes in Phase 4.</li>
+</ol>
+</div><div>
+<div class="scroll"><table class="stack">
+<thead><tr><th>Decision</th><th>Why</th><th>Trade-off</th></tr></thead>
+<tbody>
+<tr><td>Three error classes</td><td>A database outage must not drain the topic into the DLQ, and a poison message must not block its partition.</td><td>A long outage stalls partitions. That needs consumer-lag alerting (Phase 5).</td></tr>
+<tr><td>30 s back-off cap</td><td>Stays well below <code>max.poll.interval.ms</code> (5 min), so the consumer keeps its partitions. The startup check rejects caps above 4 min.</td><td>Retries keep polling the database at most every 30 s during an outage.</td></tr>
+<tr><td>DLQ on the same partition</td><td>An operator can find a dead letter from its source position, and replay keeps the route order.</td><td>The DLQ needs as many partitions as the source topic.</td></tr>
+<tr><td>Replay unchanged, same event id</td><td>A replay cannot apply a batch twice or bring back quotes that were withdrawn since.</td><td>Non-retryable records fail again until the code is fixed. A dead letter close to 16 MiB may not fit back (tracked item <a href="#open">N3</a>).</td></tr>
+</tbody></table></div>
+</div></div>
+</div></section>
+
+<section class="band flow" id="flow-f"><div class="wrap">
+<span class="tag">Flow F · Maintenance</span>
+<h2>One instance runs maintenance on the read model every minute</h2>
+<ol class="route"><li><span>Scheduler · 60 s</span></li><li><span class="p">advisory lock</span></li><li><span>MaintenanceService</span></li><li><span class="p">read model + outbox</span></li><li><span class="r">cache eviction</span></li></ol>
+<div class="cols"><div>
+<ol class="steps">
+<li><code>MaintenanceRunner</code> runs every 60 s, starting 10 s after startup. It takes a session advisory lock, so only one instance runs maintenance at a time. Each task is isolated: a failing task does not stop the others.</li>
+<li>The tasks:
+<ol><li><b>expireStaleQuotes</b>: deletes quotes older than the 6 h maximum quote age.</li><li><b>purgeDeparted</b>: deletes departed offers and old route snapshots.</li><li><b>repriceOutdatedGroups</b>: when the exchange-rate version changes, re-prices groups in resumable keyset pages. It runs on the first pass, then every 5 min.</li><li><b>failAbandonedJobs</b>: fails jobs still RUNNING after the deadline plus 60 s, with a compare-and-set.</li><li><b>purgeHousekeeping</b>: <code>processed_event</code> after 15 days, finished jobs after 7 days. Sent outbox rows are purged after 1 day by the runner itself.</li></ol></li>
+<li>Every write follows the same rules as ingestion: pages of 100 groups, group locks, the full predicate on deletes, changes written to the outbox, then the search cache evicted.</li>
+</ol>
+</div><div>
+<div class="scroll"><table class="stack">
+<thead><tr><th>Decision</th><th>Why</th><th>Trade-off</th></tr></thead>
+<tbody>
+<tr><td>Scheduled in-app, under a PostgreSQL lock</td><td>No extra scheduler to run. The lock gives single execution across instances.</td><td>If the session lock's connection drops mid-run, a second runner could overlap: safe because of the write invariant, but the work is duplicated.</td></tr>
+<tr><td>Pages of 100 groups</td><td>Lock hold times stay well under ingestion's 5 s lock timeout.</td><td>Large backlogs take several runs to clear.</td></tr>
+<tr><td>Retention 15 d / 7 d / 1 d</td><td><code>processed_event</code> outlives the raw (7 d) and DLQ (14 d) retention, so any replay is still recognized.</td><td>The table grows with traffic for 15 days.</td></tr>
+<tr><td>Outbox purge in infrastructure</td><td>The outbox is the adapter's own table, so an application port would add nothing.</td><td>A documented exception to "all lifecycle work in MaintenanceService" (ADR-0005).</td></tr>
+</tbody></table></div>
+</div></div>
+</div></section>
+
+<section class="band" id="decisions" style="border-top:1px solid var(--rule)"><div class="wrap">
+<h2>Cross-cutting decisions shape every flow</h2>
+<div class="scroll"><table class="stack">
+<thead><tr><th>Decision</th><th>Why</th><th>Trade-off</th></tr></thead>
+<tbody>
+<tr><td>Modular monolith, four Maven modules (ADR-0001)</td><td>Business rules are isolated from the frameworks, there is one artifact to deploy, and boundaries are checked by the build.</td><td>The API and consumers scale together until they are split by profile later.</td></tr>
+<tr><td>Ports and adapters (ADR-0007)</td><td>Use cases are tested against fakes. The same abstract contract tests run against the fakes and against real PostgreSQL and Redis.</td><td>More interfaces and wiring code in <code>config</code>.</td></tr>
+<tr><td>Itinerary fingerprint and group key (ADR-0002)</td><td>The same journey from different providers collapses to one offer: SHA-256 of carrier, flight number, airports and UTC departure, plus cabin, bags and refundability.</td><td>Fares that differ in those attributes stay separate offers by design.</td></tr>
+<tr><td>Money as <code>BigDecimal</code>, cents rounding (ADR-0003)</td><td>Exact prices, and base plus markup equals final to the cent.</td><td>Rates are fixed configuration (versioned), not a live feed.</td></tr>
+<tr><td>Validation returns all violations (ADR-0006)</td><td>Bad itineraries are reported, not thrown. A dead leg rejects the itinerary.</td><td>Thresholds (connection time, layover, legs) are policy and need tuning.</td></tr>
+<tr><td>Injected <code>Clock</code> everywhere</td><td>Deterministic tests for deadlines, expiry and freshness.</td><td>Discipline: <code>now()</code> without a clock is banned by convention.</td></tr>
+<tr><td>Testcontainers for every integration test</td><td>Real PostgreSQL 17, Redis 7 and Kafka 3.9 in tests; 80 integration tests and two full system tests.</td><td>Docker is required to run <code>mvn verify</code>.</td></tr>
+<tr><td>Agent quorum gates (D3)</td><td>Each phase is reviewed by an architect, a code reviewer and QA. Phase 3 was vetoed once, then approved 3/3.</td><td>Slower phase transitions, traded for findings like H1.</td></tr>
+</tbody></table></div>
+</div></section>
+
+<section class="band" id="open" style="border-top:1px solid var(--rule)"><div class="wrap">
+<h2>Not built yet, and known limits</h2>
+<div class="cols"><div>
+<h3>Phase 4</h3>
+<p>REST endpoints with OpenAPI (start job, job status, search, offer by id, provider health), the React dashboard, SSE broadcast of <code>flight.aggregated</code>, and an HTTP endpoint for DLQ replay. Until then, the use cases are driven by the system tests.</p>
+<h3>Phase 5</h3>
+<p>k6 load tests (warm wildcard pages, deep keyset pages, burst ingestion), Docker Compose for the full stack, observability including consumer-lag alerting. The Actuator <code>prometheus</code> endpoint is already exposed.</p>
+</div><div>
+<h3>Tracked low-risk items (quorum log #10)</h3>
+<ol class="steps">
+<li>N1: the Redis Lua scripts build page keys from arguments. A hash tag is needed before moving to Redis Cluster.</li>
+<li>N2: Redis must run with <code>noeviction</code>, or a counter could be evicted. Staleness stays bounded by the 60 s TTL.</li>
+<li>N3: republishing a dead letter close to 16 MiB to the DLQ may exceed the producer limit.</li>
+<li>N4: <code>max.message.bytes</code> only applies when a topic is created. Existing topics must be updated by hand.</li>
+</ol>
+</div></div>
+</div></section>
+
+<footer class="band"><div class="wrap">Sources: the code at commit <code>8feedab</code>, ADR-0001 to ADR-0007, <code>application.yml</code>, Flyway V1 and V2, and the quorum log, as of 5 December 2026.</div></footer>
+
+<script>
+{
+const B=[
+{f:'a',k:'ext ph4',x:24,y:46,w:170,h:52,t:'API client',l:['REST arrives in Phase 4']},
+{f:'a',k:'ext',x:24,y:120,w:170,h:38,t:'Mock Alpha · JSON',l:[]},
+{f:'a',k:'ext',x:24,y:164,w:170,h:38,t:'Mock Beta · XML',l:[]},
+{f:'a',k:'ext',x:24,y:208,w:170,h:38,t:'Mock Gamma · CSV',l:[]},
+{f:'a',k:'',x:250,y:112,w:200,h:134,t:'Provider adapters',l:['WebClient, pooled','5 s timeout per attempt','1 retry after 500 ms','Circuit breaker, bulkhead','Malformed rows counted']},
+{f:'a',k:'',x:510,y:48,w:230,h:112,t:'AggregateFlightsService',l:['Async job, bounded pool','ProviderFanOut, 12 s deadline','Partial results kept','One batch per provider']},
+{f:'abe',k:'kafka',x:820,y:60,w:200,h:74,t:'flight.raw',l:['Key: route, 6 partitions','OfferBatch v1, 7 days']},
+{f:'e',k:'kafka',x:1060,y:60,w:190,h:74,t:'flight.raw.dlq',l:['Same partition, 14 days','Failure class, attempts']},
+{f:'bf',k:'dom',x:250,y:318,w:180,h:104,t:'Domain (pure Java)',l:['Validate: ADR-0006','Fingerprint: ADR-0002','Price: ADR-0003','Cheapest wins']},
+{f:'b',k:'',x:470,y:290,w:280,h:170,t:'IngestFlightsService',l:['Redis guard, then processed_event','Snapshot mark drops stale batches','Advisory locks on offer groups','Validate, dedup, price (domain)','Upsert, diff read model, outbox','After commit: evict search cache']},
+{f:'be',k:'',x:820,y:300,w:200,h:74,t:'RawOfferListener',l:['Manual ack, 3 consumers','In progress: nack 1 s']},
+{f:'bcf',k:'redis',x:1060,y:300,w:190,h:150,t:'Redis 7',l:['idem:v1 guard, 24 h','Owner token per thread','search:v1 pages, 60 s','Generation counters','Optional: falls back']},
+{f:'c',k:'',x:24,y:540,w:186,h:94,t:'SearchFlightsService',l:['Keyset pages','HMAC-signed cursor','Cache-aside']},
+{f:'c',k:'ext ph4',x:24,y:700,w:186,h:52,t:'API client',l:['REST arrives in Phase 4']},
+{f:'d',k:'',x:880,y:530,w:180,h:74,t:'OutboxRelay',l:['Every 500 ms','One active instance']},
+{f:'d',k:'kafka',x:1080,y:530,w:170,h:74,t:'flight.aggregated',l:['Key: offer id','OfferChange v1, 3 days']},
+{f:'d',k:'ext ph4',x:1080,y:644,w:170,h:52,t:'SSE clients',l:['Phase 4']},
+{f:'f',k:'',x:880,y:644,w:180,h:94,t:'MaintenanceRunner',l:['Every 60 s, one instance','Expire, purge, re-price','Fail stuck jobs']}
+];
+const PG={f:'abcdf',x:250,y:520,w:600,h:146,rows:[['provider_offer','flight_offer','processed_event','provider_route_snapshot'],['aggregation_job','rates_version','outbox_event']]};
+const A=[
+{f:'a',p:[[194,72],[510,72]],t:'start job',x:352,y:64},
+{f:'a',p:[[510,130],[452,158]],t:'fan-out ×3',x:480,y:104},
+{f:'a',p:[[194,139],[250,139]]},{f:'a',p:[[194,183],[250,183]]},{f:'a',p:[[194,227],[250,227]]},
+{f:'a',p:[[740,96],[820,96]],t:'publish',x:780,y:88},
+{f:'a',p:[[530,160],[530,272],[458,272],[458,520]],t:'job status',x:450,y:506,e:1},
+{f:'be',p:[[920,134],[920,300]],t:'consume',x:928,y:222,s:1},
+{f:'b',p:[[820,337],[750,337]],t:'ingest',x:785,y:329},
+{f:'b',p:[[470,370],[430,370]]},
+{f:'b',p:[[610,460],[610,520]],t:'one transaction',x:618,y:494,s:1},
+{f:'b',p:[[750,440],[1060,440]],t:'reserve, complete, evict',x:905,y:432},
+{f:'c',p:[[117,700],[117,634]],t:'search',x:125,y:672,s:1},
+{f:'c',p:[[210,587],[250,587]],t:'query',x:230,y:579},
+{f:'c',p:[[210,620],[230,620],[230,776],[1266,776],[1266,400],[1250,400]],t:'cache-aside get and put',x:700,y:768},
+{f:'d',p:[[850,567],[880,567]]},
+{f:'d',p:[[1060,567],[1080,567]]},
+{f:'d',p:[[1165,604],[1165,644]],d:1},
+{f:'f',p:[[880,656],[850,656]]},
+{f:'e',p:[[1020,318],[1128,134]],t:'dead letter',x:1086,y:236,s:1},
+{f:'e',p:[[1060,112],[1020,112]],t:'replay',x:1040,y:52}
+];
+const svg=document.getElementById('arch');
+const esc=v=>String(v).replace(/&/g,'&amp;').replace(/</g,'&lt;').replace(/>/g,'&gt;');
+const zones=[[20,232,'Fetch and publish'],[270,212,'Ingest'],[500,292,'Store, serve, propagate']];
+let o='<defs><marker id="ah" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0 0L10 5L0 10z" style="fill:var(--mut)"/></marker><marker id="ahOn" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="6" markerHeight="6" orient="auto-start-reverse"><path d="M0 0L10 5L0 10z" style="fill:var(--teal)"/></marker></defs>';
+o+=zones.map(z=>`<rect class="zone" x="0" y="${z[0]}" width="1280" height="${z[1]}"/><text class="z" x="24" y="${z[0]+18}">${esc(z[2])}</text>`).join('');
+const box=b=>{
+  let s=`<g class="node ${b.k}" data-f="${b.f}"><rect x="${b.x}" y="${b.y}" width="${b.w}" height="${b.h}" rx="6"/>`;
+  if(!b.l.length){s+=`<text class="t" x="${b.x+12}" y="${b.y+b.h/2+5}">${esc(b.t)}</text>`}
+  else{s+=`<text class="t" x="${b.x+12}" y="${b.y+22}">${esc(b.t)}</text>`+b.l.map((l,i)=>`<text class="l" x="${b.x+12}" y="${b.y+42+i*18}">${esc(l)}</text>`).join('')}
+  return s+'</g>';
+};
+const pg=()=>{
+  let s=`<g class="node pg" data-f="${PG.f}"><rect x="${PG.x}" y="${PG.y}" width="${PG.w}" height="${PG.h}" rx="6"/><text class="t" x="${PG.x+12}" y="${PG.y+24}">PostgreSQL 17: read model, jobs, outbox</text>`;
+  PG.rows.forEach((row,r)=>{let cx=PG.x+12;const cy=PG.y+36+r*38;row.forEach(n=>{const w=Math.round(n.length*7.3+20);s+=`<g class="chip"><rect x="${cx}" y="${cy}" width="${w}" height="28" rx="4"/><text class="c" x="${cx+10}" y="${cy+18}">${esc(n)}</text></g>`;cx+=w+8})});
+  return s+`<text class="l" x="${PG.x+12}" y="${PG.y+134}">READ COMMITTED, lock_timeout 5 s, advisory locks, Flyway V1 and V2</text></g>`;
+};
+const arrow=a=>{
+  const d='M'+a.p.map(q=>q.join(' ')).join(' L');
+  let s=`<g class="arrow${a.d?' dash':''}" data-f="${a.f}"><path d="${d}"/>`;
+  if(a.t){s+=`<text class="al" x="${a.x}" y="${a.y}" text-anchor="${a.e?'end':a.s?'start':'middle'}">${esc(a.t)}</text>`}
+  return s+'</g>';
+};
+o+=A.map(arrow).join('')+B.map(box).join('')+pg();
+svg.innerHTML=o;
+const items=[...svg.querySelectorAll('[data-f]')];
+const btns=[...document.querySelectorAll('.bar button')];
+const setFlow=f=>{
+  items.forEach(el=>{const hit=f!=='all'&&el.dataset.f.includes(f);el.classList.toggle('on',hit);el.classList.toggle('off',f!=='all'&&!hit)});
+  btns.forEach(b=>b.setAttribute('aria-pressed',String(b.dataset.flow===f)));
+};
+btns.forEach(b=>b.addEventListener('click',()=>setFlow(b.dataset.flow)));
+}
+</script>
+</body>
+</html>

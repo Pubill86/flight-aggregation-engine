@@ -3,4 +3,6 @@ spring:
   datasource:
     password: ${DB_PASSWORD:flights}
 flights:
+  web:
+    allowed-origins: ${WEB_ALLOWED_ORIGINS:http://localhost:5173}   # the Vite dev server
   cursor-secret: ${CURSOR_SECRET:local-development-only-cursor-secret-0123456789}

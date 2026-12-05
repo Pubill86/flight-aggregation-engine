@@ -4,7 +4,7 @@ import java.util.Locale;
 import java.util.Objects;
 import java.util.regex.Pattern;
 
-/** Identity of a GDS provider (e.g. {@code mock-alpha}). Lower-case slug. */
+/** Identity of a provider (e.g. {@code mock-alpha}). Lower-case slug. */
 public record ProviderId(String value) implements Comparable<ProviderId> {
 
     private static final Pattern SLUG = Pattern.compile("[a-z0-9][a-z0-9-]{0,63}");

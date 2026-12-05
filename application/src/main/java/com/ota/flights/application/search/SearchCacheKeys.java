@@ -6,7 +6,8 @@ import com.ota.flights.domain.search.SearchCriteria;
 /**
  * Cache key layout (ADR-0007):
  * {@code search:v1:<origin>:<destination>:<date>:<filterHash>:<pageSize>:<cursor|first>}.
- * Queries without a full route use {@code *} segments; those keys are bounded by the TTL only.
+ * Queries without a full route use {@code *} segments; no route prefix covers them, so the Redis adapter drops
+ * them on every eviction.
  */
 public final class SearchCacheKeys {
 

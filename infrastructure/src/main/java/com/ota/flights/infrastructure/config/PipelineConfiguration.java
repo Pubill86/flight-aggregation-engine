@@ -2,6 +2,7 @@ package com.ota.flights.infrastructure.config;
 
 import com.ota.flights.application.port.in.IngestFlightsUseCase;
 import com.ota.flights.infrastructure.json.MalformedMessageException;
+import com.ota.flights.infrastructure.messaging.AggregatedChangesListener;
 import com.ota.flights.infrastructure.messaging.DeadLetterReplayer;
 import com.ota.flights.infrastructure.messaging.DeliveryAttempts;
 import com.ota.flights.infrastructure.messaging.FailureClassifier;
@@ -28,10 +29,12 @@ import org.springframework.kafka.config.ConcurrentKafkaListenerContainerFactory;
 import org.springframework.kafka.config.TopicBuilder;
 import org.springframework.kafka.core.ConsumerFactory;
 import org.springframework.kafka.core.KafkaTemplate;
+import org.springframework.kafka.listener.ConcurrentMessageListenerContainer;
 import org.springframework.kafka.listener.ContainerProperties;
 import org.springframework.kafka.listener.DeadLetterPublishingRecoverer;
 import org.springframework.kafka.listener.DefaultErrorHandler;
 import org.springframework.kafka.support.ExponentialBackOffWithMaxRetries;
+import org.springframework.kafka.support.TopicPartitionOffset;
 import org.springframework.transaction.PlatformTransactionManager;
 import org.springframework.transaction.support.TransactionTemplate;
 import org.springframework.util.backoff.BackOff;
@@ -91,6 +94,20 @@ public class PipelineConfiguration {
         @Bean
         RawOfferListener rawOfferListener(IngestFlightsUseCase ingest) {
             return new RawOfferListener(ingest);
+        }
+
+        /** Feeds offer-change SSE streams on every instance: assigned partitions, from the end, never committing. */
+        @Bean
+        ConcurrentMessageListenerContainer<String, String> aggregatedChangesContainer(
+                ConsumerFactory<String, String> consumers, ApplicationEventPublisher events, PipelineProperties p) {
+            TopicPartitionOffset[] partitions = java.util.stream.IntStream.range(0, p.partitions())
+                    .mapToObj(i -> new TopicPartitionOffset(p.aggregatedTopic(), i, TopicPartitionOffset.SeekPosition.END))
+                    .toArray(TopicPartitionOffset[]::new);
+            var properties = new ContainerProperties(partitions);
+            properties.setGroupId("flights-sse-" + UUID.randomUUID());
+            properties.setAckMode(ContainerProperties.AckMode.MANUAL);
+            properties.setMessageListener(new AggregatedChangesListener(events));
+            return new ConcurrentMessageListenerContainer<>(consumers, properties);
         }
 
         @Bean

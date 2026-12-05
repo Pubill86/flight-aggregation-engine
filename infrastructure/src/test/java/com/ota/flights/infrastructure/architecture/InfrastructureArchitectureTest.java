@@ -23,12 +23,30 @@ class InfrastructureArchitectureTest {
     void adaptersUsePorts() {
         noClasses().that().resideOutsideOfPackage("..infrastructure.config..")
                 .should().dependOnClassesThat().resideInAnyPackage(
-                        "com.ota.flights.application.aggregation..", "com.ota.flights.application.ingestion..",
-                        "com.ota.flights.application.cursor..")
+                        "com.ota.flights.application.aggregation..", "com.ota.flights.application.ingestion..")
+                .check(CLASSES);
+        // InvalidCursorException is part of SearchFlightsUseCase's contract; the codec itself is not
+        noClasses().that().resideOutsideOfPackage("..infrastructure.config..")
+                .should().dependOnClassesThat(JavaClass.Predicates.resideInAPackage("com.ota.flights.application.cursor..")
+                        .and(DescribedPredicate.not(JavaClass.Predicates.simpleName("InvalidCursorException"))))
                 .check(CLASSES);
         noClasses().that().resideOutsideOfPackage("..infrastructure.config..")
                 .should().dependOnClassesThat(JavaClass.Predicates.resideInAPackage("com.ota.flights.application.search..")
                         .and(DescribedPredicate.not(JavaClass.Predicates.simpleName("SearchCacheKeys"))))
+                .check(CLASSES);
+    }
+
+    @Test
+    @DisplayName("business controllers call input ports only; operational endpoints are the documented exception (ADR-0008)")
+    void controllersUseInputPorts() {
+        noClasses().that().resideInAPackage("..infrastructure.web..")
+                .and().haveSimpleNameEndingWith("Controller").and().doNotHaveSimpleName("OperationsController")
+                .should().dependOnClassesThat().resideInAnyPackage("com.ota.flights.application.port.out..",
+                        "..infrastructure.persistence..", "..infrastructure.cache..", "..infrastructure.provider..",
+                        "..infrastructure.messaging..")
+                .check(CLASSES);
+        noClasses().that().resideInAPackage("..infrastructure.web..")
+                .should().dependOnClassesThat().resideInAnyPackage("..infrastructure.persistence..", "..infrastructure.cache..")
                 .check(CLASSES);
     }
 

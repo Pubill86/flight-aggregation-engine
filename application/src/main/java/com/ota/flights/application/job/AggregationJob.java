@@ -18,6 +18,10 @@ import java.util.UUID;
 public record AggregationJob(UUID id, AggregationRequest request, JobStatus status, List<ProviderOutcome> outcomes,
                              String failureReason, Instant createdAt, Instant completedAt) {
 
+    /** Failure reason of a job the executor could not accept; clients should retry later. */
+    public static final String NO_PROVIDER_ANSWERED = "no provider answered";
+    public static final String CAPACITY_EXHAUSTED = "aggregation capacity exhausted, retry later";
+
     public AggregationJob {
         Objects.requireNonNull(id, "id");
         Objects.requireNonNull(request, "request");
@@ -43,7 +47,7 @@ public record AggregationJob(UUID id, AggregationRequest request, JobStatus stat
         requireStatus(JobStatus.RUNNING);
         long ok = results.stream().filter(ProviderOutcome::succeeded).count();
         JobStatus finalStatus = ok == 0 ? JobStatus.FAILED : ok == results.size() ? JobStatus.COMPLETED : JobStatus.PARTIAL;
-        String reason = finalStatus == JobStatus.FAILED ? "no provider answered" : null;
+        String reason = finalStatus == JobStatus.FAILED ? NO_PROVIDER_ANSWERED : null;
         return new AggregationJob(id, request, finalStatus, List.copyOf(results), reason, createdAt, now);
     }
 
@@ -53,6 +57,11 @@ public record AggregationJob(UUID id, AggregationRequest request, JobStatus stat
         }
         return new AggregationJob(id, request, JobStatus.FAILED, outcomes, Objects.requireNonNull(reason, "reason"),
                 createdAt, now);
+    }
+
+    /** True for a job that failed because the executor was full, before any provider was called. */
+    public boolean rejectedForCapacity() {
+        return status == JobStatus.FAILED && CAPACITY_EXHAUSTED.equals(failureReason);
     }
 
     public int offersReceived() {
