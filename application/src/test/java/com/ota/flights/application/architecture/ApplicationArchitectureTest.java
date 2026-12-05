@@ -32,7 +32,8 @@ class ApplicationArchitectureTest {
             .that().resideInAPackage("com.ota.flights.application.port..")
             .should().dependOnClassesThat()
             .resideInAnyPackage("com.ota.flights.application.search..", "com.ota.flights.application.aggregation..",
-                    "com.ota.flights.application.ingestion..")
+                    "com.ota.flights.application.ingestion..", "com.ota.flights.application.airport..",
+                    "com.ota.flights.application.carrier..")
             .because("adapters depend on ports, never on use-case implementations");
 
     @ArchTest

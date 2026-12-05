@@ -1,5 +1,6 @@
 package com.ota.flights.application.aggregation;
 
+import com.ota.flights.application.airport.AirportCatalog;
 import com.ota.flights.application.job.AggregationJob;
 import com.ota.flights.application.job.ProviderOutcome;
 import com.ota.flights.application.port.in.AggregateFlightsUseCase;
@@ -43,9 +44,17 @@ public final class AggregateFlightsService implements AggregateFlightsUseCase {
     private final Executor executor;
     private final Clock clock;
     private final Supplier<UUID> ids;
+    private final AirportCatalog airports;
 
     public AggregateFlightsService(ProviderFanOut fanOut, AggregationJobRepository jobs, RawOfferPublisher publisher,
                                    AggregationJobNotifier notifier, Executor executor, Clock clock, Supplier<UUID> ids) {
+        this(fanOut, jobs, publisher, notifier, executor, clock, ids, AirportCatalog.unrestricted());
+    }
+
+    public AggregateFlightsService(ProviderFanOut fanOut, AggregationJobRepository jobs, RawOfferPublisher publisher,
+                                   AggregationJobNotifier notifier, Executor executor, Clock clock, Supplier<UUID> ids,
+                                   AirportCatalog airports) {
+        this.airports = Objects.requireNonNull(airports, "airports");
         this.fanOut = Objects.requireNonNull(fanOut, "fanOut");
         this.jobs = Objects.requireNonNull(jobs, "jobs");
         this.publisher = Objects.requireNonNull(publisher, "publisher");
@@ -151,7 +160,12 @@ public final class AggregateFlightsService implements AggregateFlightsUseCase {
     private void validate(AggregationRequest request) {
         Objects.requireNonNull(request, "request");
         Map<String, String> errors = new LinkedHashMap<>();
-        if (request.origin().equals(request.destination())) {
+        if (!airports.isSupported(request.origin())) {
+            errors.put("origin", AirportCatalog.UNSUPPORTED);
+        }
+        if (!airports.isSupported(request.destination())) {
+            errors.put("destination", AirportCatalog.UNSUPPORTED);
+        } else if (request.origin().equals(request.destination())) {
             errors.put("destination", "must differ from origin");
         }
         LocalDate today = LocalDate.now(clock);

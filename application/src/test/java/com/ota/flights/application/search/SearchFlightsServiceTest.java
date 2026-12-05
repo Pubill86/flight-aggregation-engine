@@ -95,6 +95,48 @@ class SearchFlightsServiceTest {
         }
 
         @Test
+        @DisplayName("an airport outside the catalog is rejected; a listed one is accepted")
+        void unknownAirport() {
+            var catalog = com.ota.flights.application.airport.AirportCatalog.of(List.of("MAD", "BCN"));
+            var restricted = new SearchFlightsService(repository, cache, new CursorCodec(SECRET), EUR, CLOCK, TTL, catalog);
+            var query = new SearchFlightsQuery("MAD", "XYZ", null, null, null, null, null, null, null);
+            assertThatThrownBy(() -> restricted.search(query))
+                    .isInstanceOf(InvalidRequestException.class)
+                    .extracting(e -> ((InvalidRequestException) e).fieldErrors(), MAP)
+                    .containsOnlyKeys("destination");
+            assertThat(restricted.search(madBcnQuery()).items()).isNotEmpty();
+            var same = new SearchFlightsQuery("XYZ", "XYZ", null, null, null, null, null, null, null);
+            assertThatThrownBy(() -> restricted.search(same))
+                    .extracting(e -> ((InvalidRequestException) e).fieldErrors(), MAP)
+                    .as("as in aggregation: the unsupported airport is reported, not the equality")
+                    .containsEntry("destination", com.ota.flights.application.airport.AirportCatalog.UNSUPPORTED);
+        }
+
+        @Test
+        @DisplayName("airport codes in lower case match a restricted catalog")
+        void lowerCaseAirport() {
+            var catalog = com.ota.flights.application.airport.AirportCatalog.of(List.of("MAD", "BCN"));
+            var restricted = new SearchFlightsService(repository, cache, new CursorCodec(SECRET), EUR, CLOCK, TTL, catalog);
+            assertThat(restricted.search(SearchFlightsQuery.route("mad", "bcn", DAY)).items()).isNotEmpty();
+        }
+
+        @Test
+        @DisplayName("a carrier outside the catalog is rejected; a listed one is accepted in any case")
+        void unknownCarrier() {
+            var restricted = new SearchFlightsService(repository, cache, new CursorCodec(SECRET), EUR, CLOCK, TTL,
+                    com.ota.flights.application.airport.AirportCatalog.unrestricted(),
+                    com.ota.flights.application.carrier.CarrierCatalog.of(List.of("IB", "UX")));
+            var query = new SearchFlightsQuery("MAD", "BCN", DAY, null, null, "ZZ", null, null, null);
+            assertThatThrownBy(() -> restricted.search(query))
+                    .isInstanceOf(InvalidRequestException.class)
+                    .extracting(e -> ((InvalidRequestException) e).fieldErrors(), MAP)
+                    .containsExactly(java.util.Map.entry("carrier",
+                            com.ota.flights.application.carrier.CarrierCatalog.UNSUPPORTED));
+            var listed = new SearchFlightsQuery("MAD", "BCN", DAY, null, null, "ib", null, null, null);
+            assertThat(restricted.search(listed)).isNotNull();
+        }
+
+        @Test
         @DisplayName("max price in a currency other than the selling currency (ADR-0003 §8)")
         void foreignCurrency() {
             var query = new SearchFlightsQuery("MAD", "BCN", DAY, new BigDecimal("100"), "USD", null, null, null, null);

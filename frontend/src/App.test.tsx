@@ -515,6 +515,47 @@ describe('StrictMode', () => {
   });
 });
 
+describe('supported airports and carriers', () => {
+  it('checks the codes typed against the list the engine serves', async () => {
+    installFetch({
+      'GET /api/v1/providers/health': () => json(HEALTHY),
+      'GET /api/v1/airports': () => json({ airports: ['JFK', 'MAD'] }),
+    });
+    render(<App />);
+    const user = userEvent.setup();
+    await waitFor(async () => {
+      await user.clear(screen.getByLabelText('Origin'));
+      await user.type(screen.getByLabelText('Origin'), 'XYZ');
+      expect(screen.getByText('Invalid airport code')).toBeInTheDocument();
+    });
+    await user.clear(screen.getByLabelText('Origin'));
+    await user.type(screen.getByLabelText('Origin'), 'MAD');
+    expect(screen.queryByText('Invalid airport code')).not.toBeInTheDocument();
+  });
+
+  it('checks the carrier typed against the list the engine serves', async () => {
+    installFetch({
+      'GET /api/v1/providers/health': () => json(HEALTHY),
+      'GET /api/v1/carriers': () => json({ carriers: ['IB', 'UX'] }),
+    });
+    render(<App />);
+    const user = userEvent.setup();
+    await user.type(screen.getByLabelText('Carrier'), 'ZZ');
+    expect(await screen.findByText('Invalid carrier code')).toBeInTheDocument();
+    await user.clear(screen.getByLabelText('Carrier'));
+    await user.type(screen.getByLabelText('Carrier'), 'ib');
+    expect(screen.queryByText('Invalid carrier code')).not.toBeInTheDocument();
+  });
+
+  it('falls back to format checks when the list cannot be read', async () => {
+    installFetch({ 'GET /api/v1/providers/health': () => json(HEALTHY) }); // /airports answers 404
+    render(<App />);
+    const user = userEvent.setup();
+    await user.type(screen.getByLabelText('Origin'), 'XYZ');
+    expect(screen.queryByText('Invalid airport code')).not.toBeInTheDocument();
+  });
+});
+
 describe('provider health', () => {
   it('shows each provider and flags an open circuit', async () => {
     installFetch({

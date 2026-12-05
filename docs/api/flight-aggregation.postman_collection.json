@@ -196,6 +196,24 @@
           }
         },
         {
+          "name": "Supported airports",
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": "{{baseUrl}}/api/v1/airports",
+            "description": "Airport codes accepted as origin or destination (flights.airports). Any other code gets 400 \"is not a supported airport\"."
+          }
+        },
+        {
+          "name": "Supported carriers",
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": "{{baseUrl}}/api/v1/carriers",
+            "description": "Carrier codes accepted as the search carrier filter (flights.carriers). Any other code gets 400 \"is not a supported carrier\"."
+          }
+        },
+        {
           "name": "Replay dead letter",
           "request": {
             "method": "POST",
@@ -304,6 +322,8 @@
         },
         { "name": "400 search: pageSize out of range", "request": { "method": "GET", "header": [], "url": "{{baseUrl}}/api/v1/flights/search?pageSize=101" } },
         { "name": "400 search: maxPrice with 3 decimals", "request": { "method": "GET", "header": [], "url": "{{baseUrl}}/api/v1/flights/search?maxPrice=300.125" } },
+        { "name": "400 search: unsupported airport", "request": { "method": "GET", "header": [], "url": "{{baseUrl}}/api/v1/flights/search?origin=XYZ&destination=JFK" } },
+        { "name": "400 search: unsupported carrier", "request": { "method": "GET", "header": [], "url": "{{baseUrl}}/api/v1/flights/search?carrier=ZZ" } },
         { "name": "400 search: maxPrice above 1,000,000,000", "request": { "method": "GET", "header": [], "url": "{{baseUrl}}/api/v1/flights/search?maxPrice=1E%2B20" } },
         { "name": "400 search: currency other than EUR", "request": { "method": "GET", "header": [], "url": "{{baseUrl}}/api/v1/flights/search?maxPrice=500&currency=USD" } },
         { "name": "400 search: invalid cursor", "request": { "method": "GET", "header": [], "url": "{{baseUrl}}/api/v1/flights/search?cursor=junk" } },

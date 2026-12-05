@@ -1,5 +1,7 @@
 package com.ota.flights.application.search;
 
+import com.ota.flights.application.airport.AirportCatalog;
+import com.ota.flights.application.carrier.CarrierCatalog;
 import com.ota.flights.application.cursor.CursorCodec;
 import com.ota.flights.application.cursor.FilterHash;
 import com.ota.flights.application.port.in.GetFlightOfferUseCase;
@@ -46,9 +48,24 @@ public final class SearchFlightsService implements SearchFlightsUseCase, GetFlig
     private final Currency sellingCurrency;
     private final Clock clock;
     private final Duration cacheTtl;
+    private final AirportCatalog airports;
+    private final CarrierCatalog carriers;
 
     public SearchFlightsService(FlightOfferRepository repository, SearchCachePort cache, CursorCodec cursorCodec,
                                 Currency sellingCurrency, Clock clock, Duration cacheTtl) {
+        this(repository, cache, cursorCodec, sellingCurrency, clock, cacheTtl, AirportCatalog.unrestricted());
+    }
+
+    public SearchFlightsService(FlightOfferRepository repository, SearchCachePort cache, CursorCodec cursorCodec,
+                                Currency sellingCurrency, Clock clock, Duration cacheTtl, AirportCatalog airports) {
+        this(repository, cache, cursorCodec, sellingCurrency, clock, cacheTtl, airports, CarrierCatalog.unrestricted());
+    }
+
+    public SearchFlightsService(FlightOfferRepository repository, SearchCachePort cache, CursorCodec cursorCodec,
+                                Currency sellingCurrency, Clock clock, Duration cacheTtl, AirportCatalog airports,
+                                CarrierCatalog carriers) {
+        this.carriers = Objects.requireNonNull(carriers, "carriers");
+        this.airports = Objects.requireNonNull(airports, "airports");
         this.repository = Objects.requireNonNull(repository, "repository");
         this.cache = Objects.requireNonNull(cache, "cache");
         this.cursorCodec = Objects.requireNonNull(cursorCodec, "cursorCodec");
@@ -96,7 +113,16 @@ public final class SearchFlightsService implements SearchFlightsUseCase, GetFlig
         AirportCode origin = parse(q.origin(), AirportCode::new, "origin", "must be a 3-letter IATA airport code", errors);
         AirportCode destination = parse(q.destination(), AirportCode::new, "destination",
                 "must be a 3-letter IATA airport code", errors);
+        if (origin != null && !airports.isSupported(origin)) {
+            errors.put("origin", AirportCatalog.UNSUPPORTED);
+        }
+        if (destination != null && !airports.isSupported(destination)) {
+            errors.put("destination", AirportCatalog.UNSUPPORTED);
+        }
         AirlineCode carrier = parse(q.carrier(), AirlineCode::new, "carrier", "must be a 2-character IATA airline code", errors);
+        if (carrier != null && !carriers.isSupported(carrier)) {
+            errors.put("carrier", CarrierCatalog.UNSUPPORTED);
+        }
         SortOrder sort = q.sort() == null ? SortOrder.PRICE_ASC
                 : parse(q.sort(), s -> SortOrder.valueOf(s.strip().toUpperCase(Locale.ROOT)), "sort",
                 "must be one of PRICE_ASC, PRICE_DESC", errors);
@@ -104,7 +130,7 @@ public final class SearchFlightsService implements SearchFlightsUseCase, GetFlig
         if (pageSize < 1 || pageSize > SearchCriteria.MAX_PAGE_SIZE) {
             errors.put("pageSize", "must be between 1 and " + SearchCriteria.MAX_PAGE_SIZE);
         }
-        if (origin != null && origin.equals(destination)) {
+        if (origin != null && origin.equals(destination) && !errors.containsKey("destination")) {
             errors.put("destination", "must differ from origin");
         }
         Money maxPrice = null;

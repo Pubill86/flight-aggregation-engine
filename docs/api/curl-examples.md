@@ -105,6 +105,18 @@ moves it to `HALF_OPEN`.
 curl -s "$B/api/v1/providers/health"
 ```
 
+Supported airports: origin and destination must be one of these codes (`flights.airports`), otherwise 400.
+
+```bash
+curl -s "$B/api/v1/airports"
+```
+
+Supported carriers: the search `carrier` filter must be one of these codes (`flights.carriers`), otherwise 400.
+
+```bash
+curl -s "$B/api/v1/carriers"
+```
+
 Dead-letter replay. Produce a dead letter by publishing a record the engine cannot decode, find its position, then
 replay it (a malformed record goes back to the DLQ):
 
@@ -164,6 +176,8 @@ curl -s -X PUT "$M/admin/faults" -H 'Content-Type: application/json' \
 | `POST /api/v1/aggregation/search` with `"destination":"MAD"` and `"origin":"MAD"` | 400 |
 | `POST /api/v1/aggregation/search` with `"departureDate":"2020-01-01"` | 400 |
 | `GET /api/v1/flights/search?pageSize=101` | 400 |
+| `GET /api/v1/flights/search?origin=XYZ` or `POST /api/v1/aggregation/search` with `"origin":"XYZ"` | 400, `"origin": "is not a supported airport"` |
+| `GET /api/v1/flights/search?carrier=ZZ` | 400, `"carrier": "is not a supported carrier"` |
 | `GET /api/v1/flights/search?maxPrice=300.125` or `maxPrice=1E%2B20` | 400 |
 | `GET /api/v1/flights/search?maxPrice=500&currency=USD` | 400 |
 | `GET /api/v1/flights/search?cursor=junk` | 400 `invalid-cursor` |

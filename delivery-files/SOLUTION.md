@@ -114,8 +114,8 @@ Details: [limitations-and-trade-offs.md](limitations-and-trade-offs.md).
 ## Tests
 
 ```
-mvn -q verify    # 560 tests: unit tests, plus Testcontainers integration tests (Docker required)
-cd frontend && npm test   # 53 dashboard tests (Vitest, Testing Library)
+mvn -q verify    # 578 tests: unit tests, plus Testcontainers integration tests (Docker required)
+cd frontend && npm test   # 66 dashboard tests (Vitest, Testing Library)
 ```
 
 | Level | Examples |

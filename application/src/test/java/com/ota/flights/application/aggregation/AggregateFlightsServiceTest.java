@@ -1,5 +1,6 @@
 package com.ota.flights.application.aggregation;
 
+import com.ota.flights.application.airport.AirportCatalog;
 import com.ota.flights.application.fakes.FakeProvider;
 import com.ota.flights.application.fakes.ManualTime;
 import com.ota.flights.application.fakes.Recorders;
@@ -222,6 +223,27 @@ class AggregateFlightsServiceTest {
         var service = service(DIRECT, alphaWithTwoOffers());
         assertThatThrownBy(() -> service.start(new AggregationRequest(airport("MAD"), airport("MAD"), DAY)))
                 .isInstanceOf(InvalidRequestException.class);
+    }
+
+    @Test
+    @DisplayName("rejects an airport outside the catalog (400), naming each unknown field")
+    void unknownAirport() {
+        var service = new AggregateFlightsService(new ProviderFanOut(List.of(alphaWithTwoOffers()), Duration.ofMillis(300),
+                time, time), jobs, publisher, jobs, DIRECT, CLOCK, UUID::randomUUID,
+                AirportCatalog.of(List.of("MAD", "BCN")));
+        assertThatThrownBy(() -> service.start(new AggregationRequest(airport("XYZ"), airport("JFK"), DAY)))
+                .isInstanceOf(InvalidRequestException.class)
+                .extracting(e -> ((InvalidRequestException) e).fieldErrors())
+                .isEqualTo(java.util.Map.of("origin", AirportCatalog.UNSUPPORTED, "destination", AirportCatalog.UNSUPPORTED));
+        assertThat(jobs.saved).isEmpty();
+
+        assertThat(service.start(REQUEST).status()).isNotNull(); // MAD-BCN is in the catalog
+        assertThat(service.start(new AggregationRequest(airport("mad"), airport("bcn"), DAY)).status())
+                .as("lower-case codes match the catalog").isNotNull();
+        assertThatThrownBy(() -> service.start(new AggregationRequest(airport("XYZ"), airport("XYZ"), DAY)))
+                .extracting(e -> ((InvalidRequestException) e).fieldErrors())
+                .as("the unsupported airport is reported, not the equality")
+                .isEqualTo(java.util.Map.of("origin", AirportCatalog.UNSUPPORTED, "destination", AirportCatalog.UNSUPPORTED));
     }
 
     @Test

@@ -130,6 +130,8 @@ the OpenAPI document is at `/v3/api-docs`. Errors are RFC 9457 problem details.
 | `GET /api/v1/flights/{offerId}` | One offer |
 | `GET /api/v1/flights/changes` | Live price changes as server-sent events |
 | `GET /api/v1/providers/health` | Circuit-breaker state of each provider |
+| `GET /api/v1/airports` | Airport codes accepted as origin or destination (`flights.airports`) |
+| `GET /api/v1/carriers` | Carrier codes accepted as the search filter (`flights.carriers`) |
 
 ```
 curl -X POST localhost:8080/api/v1/aggregation/search -H "Content-Type: application/json" \

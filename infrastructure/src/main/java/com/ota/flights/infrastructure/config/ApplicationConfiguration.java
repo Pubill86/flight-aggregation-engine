@@ -1,6 +1,8 @@
 package com.ota.flights.infrastructure.config;
 
 import com.ota.flights.application.aggregation.AggregateFlightsService;
+import com.ota.flights.application.airport.AirportCatalog;
+import com.ota.flights.application.carrier.CarrierCatalog;
 import com.ota.flights.application.aggregation.ProviderFanOut;
 import com.ota.flights.application.cursor.CursorCodec;
 import com.ota.flights.application.ingestion.IdempotencySettings;
@@ -120,9 +122,9 @@ public class ApplicationConfiguration {
     AggregateFlightsService aggregateFlightsService(List<FlightProviderPort> providers, ProviderProperties pp,
                                                     AggregationJobRepository jobs, RawOfferPublisher publisher,
                                                     AggregationJobNotifier notifier, ThreadPoolExecutor aggregationExecutor,
-                                                    Clock clock) {
+                                                    Clock clock, AirportCatalog airports) {
         return new AggregateFlightsService(new ProviderFanOut(providers, pp.deadline()), jobs, publisher, notifier,
-                aggregationExecutor, clock, UUID::randomUUID);
+                aggregationExecutor, clock, UUID::randomUUID, airports);
     }
 
     @Bean
@@ -154,10 +156,32 @@ public class ApplicationConfiguration {
 
     @Bean
     SearchFlightsService searchFlightsService(FlightOfferRepository flightOffers, SearchCachePort cache, Clock clock,
-                                              FlightsProperties p) {
+                                              FlightsProperties p, AirportCatalog airports,
+                                              CarrierCatalog carriers) {
         return new SearchFlightsService(flightOffers, cache,
                 new CursorCodec(p.cursorSecret().getBytes(StandardCharsets.UTF_8)), p.sellingCurrency(), clock,
-                p.searchCacheTtl());
+                p.searchCacheTtl(), airports, carriers);
+    }
+
+    /** Airports accepted as origin or destination (`flights.airports`); any other airport is rejected with 400. */
+    @Bean
+    AirportCatalog airportCatalog(FlightsProperties p) {
+        if (p.airports().isEmpty()) {
+            // An empty list (or a misspelt key) accepts any airport: say so, since validation is then off.
+            java.util.logging.Logger.getLogger(ApplicationConfiguration.class.getName())
+                    .warning("flights.airports is empty: any IATA airport code is accepted");
+        }
+        return AirportCatalog.of(p.airports());
+    }
+
+    /** Carriers accepted as the search filter (`flights.carriers`); any other carrier is rejected with 400. */
+    @Bean
+    CarrierCatalog carrierCatalog(FlightsProperties p) {
+        if (p.carriers().isEmpty()) {
+            java.util.logging.Logger.getLogger(ApplicationConfiguration.class.getName())
+                    .warning("flights.carriers is empty: any IATA airline code is accepted");
+        }
+        return CarrierCatalog.of(p.carriers());
     }
 
     @Bean

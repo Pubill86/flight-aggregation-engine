@@ -332,6 +332,7 @@ flowchart LR
     subgraph PI["Ports in (use cases)"]
         U1[AggregateFlightsUseCase]
         U2[SearchFlightsUseCase / GetFlightOfferUseCase]
+        U5[ListAirportsUseCase / ListCarriersUseCase]
         U3[IngestFlightsUseCase]
         U4[MaintenanceUseCase]
     end
@@ -343,7 +344,7 @@ flowchart LR
         O5[IdempotencyGuard]
         O6[OfferChangeNotifier, AggregationJobNotifier]
     end
-    REST --> U1 & U2
+    REST --> U1 & U2 & U5
     SSE --> U1
     KL --> U3
     SCH --> U4
@@ -366,6 +367,8 @@ Every error is `application/problem+json` (RFC 9457).
 | `GET /flights/{offerId}` | `GetFlightOfferUseCase` | 200 `FlightOffer` | 400, 404 |
 | `GET /flights/changes` | Offer changes | SSE `offer-change` | 400, 503 |
 | `GET /providers/health` | Circuit breakers | 200 `ProviderHealth[]` | – |
+| `GET /airports` | `ListAirportsUseCase` | 200 `Airports` | – |
+| `GET /carriers` | `ListCarriersUseCase` | 200 `Carriers` | – |
 | `POST /admin/dead-letters/replay` | `DeadLetterReplayer` (off unless `ADMIN_ENABLED=true`) | 202 `Replay` | 400, 404, 503 |
 
 **Request: `POST /aggregation/search`**
@@ -374,17 +377,17 @@ Every error is `application/problem+json` (RFC 9457).
 { "origin": "MAD", "destination": "JFK", "departureDate": "2027-01-15" }
 ```
 
-Origin and destination are IATA codes and must differ. The date must not be in the past.
+Origin and destination are IATA codes listed by `GET /airports`, and must differ. The date must not be in the past.
 
 **Query parameters: `GET /flights/search`** (all optional)
 
 | Parameter | Rule |
 |---|---|
-| `origin`, `destination` | IATA airport code |
+| `origin`, `destination` | IATA airport code from `GET /airports`; otherwise 400 "is not a supported airport" |
 | `departureDate` | ISO date |
 | `maxPrice` | Positive, at most 1,000,000,000, at most 2 decimals (EUR) |
 | `currency` | Must be `EUR` (the selling currency); only allowed with `maxPrice` |
-| `carrier` | IATA airline code |
+| `carrier` | IATA airline code from `GET /carriers`; otherwise 400 "is not a supported carrier" |
 | `sort` | `PRICE_ASC` (default) or `PRICE_DESC` |
 | `pageSize` | 1–100, default 20 |
 | `cursor` | The `nextCursor` of the previous page. It is HMAC-signed and valid only with the same filters |
@@ -402,6 +405,8 @@ are ISO-8601.
 | `Job.providers[]` | `provider`, `status` (`SUCCEEDED`, `FAILED`, `TIMED_OUT`), `offers`, `malformedRecords`, `latencyMs`, `errorCode` (`null`, `TIMEOUT` or `PROVIDER_ERROR`) |
 | `ProviderHealth` | `provider`, `circuitState` (`CLOSED`, `OPEN`, `HALF_OPEN`, …), `available`, `failureRate`, `slowCallRate` (-1 until enough calls), `bufferedCalls`, `failedCalls` |
 | `Replay` | Request `{ "partition": 0, "offset": 0 }`; response `{ partition, offset, eventId }` |
+| `Airports` | `airports[]`: supported codes, sorted (`flights.airports`); empty when any code is accepted |
+| `Carriers` | `carriers[]`: supported codes, sorted (`flights.carriers`); empty when any code is accepted |
 | Problem | `type` (`/problems/invalid-request`, `invalid-cursor`, `not-found`, `capacity-exhausted`, `unavailable`, `internal-error`), `title`, `status`, `detail`, plus `errors` (field → message) or `jobId` |
 
 How the representations map to the stores:

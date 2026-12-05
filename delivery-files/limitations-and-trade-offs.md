@@ -10,7 +10,7 @@ for each decision: [architecture-decisions-and-ai-tools.md](architecture-decisio
 | Domain, application, infrastructure adapters, Kafka pipeline, mock providers (Phases 1–3) | Done; 499 tests at the Phase 3 gate (quorum #10), D3 quorum approved |
 | REST API with OpenAPI, SSE, DLQ replay endpoint (Phase 4) | Done; ADR-0008 accepted (#12); 544 backend tests; D3 Phase 4 gate approved (#13) |
 | React dashboard (Phase 4) | Done; 48 Vitest tests; checked against the running engine; D3 Phase 4 gate approved (#13) |
-| `docker compose up --build`, observability, k6 load tests (Phase 5) | Done; ADR-0009 accepted; 560 backend and 53 dashboard tests; D3 Phase 5 gate approved (#15) |
+| `docker compose up --build`, observability, k6 load tests (Phase 5) | Done; ADR-0009 accepted; D3 Phase 5 gate approved (#15). Since then: supported airport and carrier lists, 578 backend and 66 dashboard tests |
 | Kubernetes manifests (Phase 6) | Not started; optional |
 
 ## Limitations
@@ -23,6 +23,12 @@ for each decision: [architecture-decisions-and-ai-tools.md](architecture-decisio
   route prefix of the search index. Their cost depends on how selective the
   filters are, and their cached pages are dropped on every ingested change.
 - **Exact departure date only.** There is no date-range or flexible-date search.
+- **The airport list is configuration.** `flights.airports` holds the 16 airports the mock providers serve plus
+  the 9 extra airports of the performance seed. No provider serves those 9, so an aggregation for them completes
+  with no offers. A provider that adds a destination needs a configuration change first. Removing an airport makes
+  its stored offers unsearchable (400, not an empty page). An empty list accepts any IATA code. The same holds for
+  `flights.carriers`, the carriers accepted as the search filter: the 10 the mock providers serve plus AZ from the
+  performance seed.
 - **1M rows measured on one laptop.** The k6 results ([perf/README.md](../perf/README.md))
   come from one engine instance with k6 on the same machine and a warm database.
   Right after a PostgreSQL restart, cold-search p95 rose to 3.8 s until the

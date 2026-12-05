@@ -49,6 +49,13 @@ flights:
     USD: 0.92
     GBP: 1.17
   quote-max-age: 6h
+  # Airports accepted as origin or destination (GET /api/v1/airports); others get 400. Empty accepts any IATA code.
+  # The airports the mock providers serve, plus those of the performance seed (perf/seed/seed-offers.sql).
+  airports: [AMS, ARN, ATH, BCN, BOS, BRU, CDG, CPH, DUB, DXB, FCO, FRA, GRU, JFK, LAX, LHR, LIS, MAD, MEX, MIA,
+             MUC, OSL, PMI, VIE, ZRH]
+  # Carriers accepted as the search filter (GET /api/v1/carriers); others get 400. Empty accepts any IATA airline code.
+  # The 10 carriers the mock providers serve, plus AZ from the performance seed (perf/seed/seed-offers.sql).
+  carriers: [AF, AZ, BA, DL, IB, KL, LH, TP, UA, UX, VY]
   cursor-secret: ${CURSOR_SECRET:}
   search-cache-ttl: 60s
   persistence:

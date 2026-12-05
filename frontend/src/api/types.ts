@@ -81,6 +81,16 @@ export interface OfferChange {
   newPrice: Money | null;
 }
 
+/** Airports accepted as origin or destination; empty when the engine accepts any IATA code. */
+export interface Airports {
+  airports: string[];
+}
+
+/** Carriers accepted as the search filter; empty when the engine accepts any IATA airline code. */
+export interface Carriers {
+  carriers: string[];
+}
+
 export interface ProviderHealth {
   provider: string;
   circuitState: string;

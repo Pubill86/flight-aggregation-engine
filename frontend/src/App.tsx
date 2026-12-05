@@ -7,6 +7,7 @@ import { SearchForm, type SearchMode } from './components/SearchForm';
 import { isFinal, useAggregationJob } from './hooks/useAggregationJob';
 import { useFlightSearch } from './hooks/useFlightSearch';
 import { useOfferChanges, type Connection } from './hooks/useOfferChanges';
+import { useAirports, useCarriers } from './hooks/useSupportedCodes';
 import { useProviderHealth } from './hooks/useProviderHealth';
 
 const CONNECTION_TEXT: Record<Connection, string> = {
@@ -25,6 +26,8 @@ export function App() {
   const aggregation = useAggregationJob();
   const search = useFlightSearch();
   const health = useProviderHealth();
+  const airports = useAirports();
+  const carriers = useCarriers();
   const reloadHealth = health.reload;
 
   const { filters, refresh, applyChange } = search;
@@ -63,7 +66,7 @@ export function App() {
         </span>
       </header>
       <main>
-        <SearchForm busy={busy} serverErrors={serverErrors} onSubmit={submit} />
+        <SearchForm busy={busy} airports={airports} carriers={carriers} serverErrors={serverErrors} onSubmit={submit} />
         {aggregation.error && (
           <p role="alert" className="banner error">
             {aggregation.error.problem.type === '/problems/capacity-exhausted'
