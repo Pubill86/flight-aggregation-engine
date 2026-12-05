@@ -85,7 +85,7 @@ public final class FlightAggregationService {
 
         var stats = new AggregationStats(offers.size(), rejected.size(),
                 superseded + valid.size() - selected.size(), priced.size(), reasons);
-        return new AggregationResult(priced, rejected, stats);
+        return new AggregationResult(priced, rejected, stats, rates.version());
     }
 
     /**

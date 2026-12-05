@@ -23,6 +23,7 @@
         <module>domain</module>
         <module>application</module>
         <module>mock-providers</module>
+        <module>infrastructure</module>
     </modules>
 
     <properties>

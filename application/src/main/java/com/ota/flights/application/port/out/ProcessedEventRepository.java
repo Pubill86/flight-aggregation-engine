@@ -14,4 +14,7 @@ public interface ProcessedEventRepository {
      * after a reservation expired mid-transaction - must not both commit, so the second transaction rolls back.
      */
     void record(UUID eventId, Instant processedAt);
+
+    /** Housekeeping: deletes records older than {@code before} (retention 15 days, ADR-0005 rev 3); returns the number deleted. */
+    int deleteRecordedBefore(Instant before, int limit);
 }

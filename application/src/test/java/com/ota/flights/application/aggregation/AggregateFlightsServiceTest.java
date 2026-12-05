@@ -1,6 +1,7 @@
 package com.ota.flights.application.aggregation;
 
 import com.ota.flights.application.fakes.FakeProvider;
+import com.ota.flights.application.fakes.ManualTime;
 import com.ota.flights.application.fakes.Recorders;
 import com.ota.flights.application.job.AggregationJob;
 import com.ota.flights.application.job.JobStatus;
@@ -48,8 +49,10 @@ class AggregateFlightsServiceTest {
         publisher = new Recorders.Publisher();
     }
 
+    private final ManualTime time = new ManualTime();
+
     private AggregateFlightsService service(Executor executor, FlightProviderPort... providers) {
-        return new AggregateFlightsService(new ProviderFanOut(List.of(providers), Duration.ofMillis(300)),
+        return new AggregateFlightsService(new ProviderFanOut(List.of(providers), Duration.ofMillis(300), time, time),
                 jobs, publisher, jobs, executor, CLOCK, UUID::randomUUID);
     }
 
@@ -74,7 +77,7 @@ class AggregateFlightsServiceTest {
     }
 
     @Test
-    @DisplayName("all providers answer: COMPLETED, one batch per provider with offers, linked to the job")
+    @DisplayName("all providers answer: COMPLETED, one complete snapshot per provider (empty ones too), linked to the job and route")
     void completed() {
         var service = service(DIRECT, alphaWithTwoOffers(),
                 FakeProvider.answering(BETA, List.of(offer(BETA, "B1", madBcn(), eur("90")))),
@@ -86,9 +89,10 @@ class AggregateFlightsServiceTest {
         assertThat(done.status()).isEqualTo(JobStatus.COMPLETED);
         assertThat(done.offersReceived()).isEqualTo(3);
         assertThat(done.completedAt()).isEqualTo(CLOCK.instant());
-        assertThat(publisher.batches).hasSize(2) // Gamma answered with nothing: no empty batch is published
+        assertThat(publisher.batches).hasSize(3) // Gamma answered "no flights": that is a snapshot too (ADR-0005 rev 3)
                 .allSatisfy(b -> {
                     assertThat(b.jobId()).isEqualTo(jobId);
+                    assertThat(b.route()).isEqualTo(new com.ota.flights.application.port.out.RouteKey(airport("MAD"), airport("BCN"), DAY));
                     assertThat(b.correlationId()).isEqualTo(jobId.toString());
                 });
         assertThat(publisher.batches).extracting(OfferBatch::eventId).doesNotHaveDuplicates();
@@ -209,6 +213,21 @@ class AggregateFlightsServiceTest {
         var service = service(DIRECT, alphaWithTwoOffers());
         assertThatThrownBy(() -> service.start(new AggregationRequest(airport("MAD"), airport("MAD"), DAY)))
                 .isInstanceOf(InvalidRequestException.class);
+    }
+
+    @Test
+    @DisplayName("a job already failed by the abandoned-job sweeper is not overwritten by the late executor, nor announced")
+    void sweeperWins() {
+        List<Runnable> queued = new java.util.ArrayList<>();
+        var service = service(queued::add, alphaWithTwoOffers());
+        AggregationJob job = service.start(REQUEST);
+        jobs.save(job.fail("abandoned", CLOCK.instant())); // the sweeper got there first
+        jobs.notified.clear();
+
+        queued.forEach(Runnable::run);
+
+        assertThat(service.status(job.id()).orElseThrow().status()).isEqualTo(JobStatus.FAILED);
+        assertThat(jobs.notified).isEmpty();
     }
 
     @Test

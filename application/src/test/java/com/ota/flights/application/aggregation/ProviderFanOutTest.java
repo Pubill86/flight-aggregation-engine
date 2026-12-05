@@ -1,6 +1,7 @@
 package com.ota.flights.application.aggregation;
 
 import com.ota.flights.application.fakes.FakeProvider;
+import com.ota.flights.application.fakes.ManualTime;
 import com.ota.flights.application.job.ProviderOutcome;
 import com.ota.flights.application.port.out.ProviderQuery;
 import org.junit.jupiter.api.DisplayName;
@@ -75,19 +76,31 @@ class ProviderFanOutTest {
     }
 
     @Test
-    @Timeout(value = 3, unit = TimeUnit.SECONDS)
-    @DisplayName("a provider that never answers is TIMED_OUT at the deadline, its call is cancelled, others are kept")
+    @DisplayName("a provider that never answers is TIMED_OUT exactly at the deadline, its call is cancelled, others are kept")
     void deadline() {
         FakeProvider slow = FakeProvider.hanging(GAMMA);
+        var time = new ManualTime();
         var fanOut = new ProviderFanOut(List.of(
-                FakeProvider.answering(ALPHA, List.of(offer(ALPHA, "A1", madBcn(), eur("10")))), slow), DEADLINE);
+                FakeProvider.answering(ALPHA, List.of(offer(ALPHA, "A1", madBcn(), eur("10")))), slow), DEADLINE, time, time);
 
         FanOutResult result = fanOut.fetch(QUERY);
 
         assertThat(result.outcome(GAMMA).status()).isEqualTo(ProviderOutcome.Status.TIMED_OUT);
-        assertThat(result.outcome(GAMMA).latency()).isGreaterThanOrEqualTo(DEADLINE);
+        assertThat(result.outcome(GAMMA).latency()).isEqualTo(DEADLINE);
+        assertThat(result.outcome(ALPHA).latency()).isZero();
         assertThat(slow.lastFuture).isCancelled();
         assertThat(result.outcome(ALPHA).succeeded()).isTrue();
+    }
+
+    @Test
+    @Timeout(value = 3, unit = TimeUnit.SECONDS)
+    @DisplayName("with the system timer, a provider that never answers is cut off at the real deadline")
+    void systemTimer() {
+        FakeProvider slow = FakeProvider.hanging(GAMMA);
+        FanOutResult result = new ProviderFanOut(List.of(slow), Duration.ofMillis(50)).fetch(QUERY);
+        assertThat(result.outcome(GAMMA).status()).isEqualTo(ProviderOutcome.Status.TIMED_OUT);
+        assertThat(result.outcome(GAMMA).latency()).isGreaterThanOrEqualTo(Duration.ofMillis(50));
+        assertThat(slow.lastFuture).isCancelled();
     }
 
     @Test

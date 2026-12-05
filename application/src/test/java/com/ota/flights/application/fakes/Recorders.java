@@ -53,6 +53,31 @@ public final class Recorders {
         }
 
         @Override
+        public boolean saveIfUnfinished(AggregationJob job) {
+            AggregationJob stored = saved.get(job.id());
+            if (stored != null && stored.status().isFinal()) {
+                return false;
+            }
+            save(job);
+            return true;
+        }
+
+        @Override
+        public List<AggregationJob> findUnfinishedCreatedBefore(java.time.Instant before, int limit) {
+            return saved.values().stream().filter(j -> !j.status().isFinal() && j.createdAt().isBefore(before))
+                    .limit(limit).toList();
+        }
+
+        @Override
+        public int deleteFinishedBefore(java.time.Instant before, int limit) {
+            var doomed = saved.values().stream()
+                    .filter(j -> j.status().isFinal() && j.completedAt().isBefore(before)).map(AggregationJob::id)
+                    .limit(limit).toList();
+            doomed.forEach(saved::remove);
+            return doomed.size();
+        }
+
+        @Override
         public Optional<AggregationJob> findById(UUID id) {
             return Optional.ofNullable(saved.get(id));
         }

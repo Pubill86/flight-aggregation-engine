@@ -11,8 +11,18 @@ public final class FixedExchangeRates implements ExchangeRates {
 
     private final Currency target;
     private final Map<Currency, BigDecimal> ratesToTarget;
+    private final long version;
 
     public FixedExchangeRates(Currency target, Map<Currency, BigDecimal> ratesToTarget) {
+        this(target, ratesToTarget, 0);
+    }
+
+    /** @param version monotonic rates version, {@code >= 0} (ADR-0005 rev 3) */
+    public FixedExchangeRates(Currency target, Map<Currency, BigDecimal> ratesToTarget, long version) {
+        if (version < 0) {
+            throw new IllegalArgumentException("version must not be negative: " + version);
+        }
+        this.version = version;
         this.target = Objects.requireNonNull(target, "target");
         this.ratesToTarget = Map.copyOf(Objects.requireNonNull(ratesToTarget, "ratesToTarget"));
         this.ratesToTarget.forEach((currency, rate) -> {
@@ -20,6 +30,11 @@ public final class FixedExchangeRates implements ExchangeRates {
                 throw new IllegalArgumentException("Rate for " + currency + " must be positive: " + rate);
             }
         });
+    }
+
+    @Override
+    public long version() {
+        return version;
     }
 
     @Override

@@ -62,28 +62,38 @@ class ApplicationInvariantsTest {
     }
 
     @Test
-    @DisplayName("OfferBatch: every offer must belong to the batch's provider")
+    @DisplayName("OfferBatch: every offer must belong to the batch's provider and be on the batch's route")
     void batchProvider() {
-        assertThatThrownBy(() -> new OfferBatch(UUID.randomUUID(), null, ALPHA, "c",
+        assertThatThrownBy(() -> new OfferBatch(UUID.randomUUID(), null, ALPHA, ROUTE, "c",
                 List.of(offer(BETA, "B1", madBcn(), eur("1"))), CLOCK.instant())).isInstanceOf(IllegalArgumentException.class);
+        assertThatThrownBy(() -> new OfferBatch(UUID.randomUUID(), null, ALPHA, ROUTE, "c",
+                List.of(offer(ALPHA, "A1", com.ota.flights.application.Fixtures.madJfk(), eur("1"))), CLOCK.instant()))
+                .isInstanceOf(IllegalArgumentException.class).hasMessageContaining("MAD-JFK");
+        assertThat(new OfferBatch(UUID.randomUUID(), null, ALPHA, ROUTE, "c", List.of(), CLOCK.instant()).offers()).isEmpty();
+        assertThat(ROUTE.asKey()).isEqualTo("MAD-BCN-" + DAY);
     }
 
     @Test
-    @DisplayName("OfferChange: prices must match the change type")
+    @DisplayName("OfferChange: prices must match the change type; the departure time is required")
     void change() {
-        assertThatThrownBy(() -> new OfferChange(OfferChange.Type.CREATED, ID, ROUTE, eur("1"), eur("2")))
+        assertThatThrownBy(() -> new OfferChange(OfferChange.Type.CREATED, ID, ROUTE, CLOCK.instant(), eur("1"), eur("2")))
                 .isInstanceOf(IllegalArgumentException.class);
-        assertThatThrownBy(() -> new OfferChange(OfferChange.Type.REMOVED, ID, ROUTE, eur("1"), eur("2")))
+        assertThatThrownBy(() -> new OfferChange(OfferChange.Type.REMOVED, ID, ROUTE, CLOCK.instant(), eur("1"), eur("2")))
                 .isInstanceOf(IllegalArgumentException.class);
-        assertThatThrownBy(() -> new OfferChange(OfferChange.Type.UPDATED, ID, ROUTE, null, eur("2")))
+        assertThatThrownBy(() -> new OfferChange(OfferChange.Type.UPDATED, ID, ROUTE, CLOCK.instant(), null, eur("2")))
                 .isInstanceOf(IllegalArgumentException.class);
+        assertThatThrownBy(() -> new OfferChange(OfferChange.Type.CREATED, ID, ROUTE, null, null, eur("2")))
+                .isInstanceOf(NullPointerException.class).hasMessage("firstDepartureAt");
     }
 
     @Test
     @DisplayName("IngestResult: stats present exactly when processed")
     void ingestResult() {
-        assertThatThrownBy(() -> new IngestResult(IngestResult.Status.PROCESSED, null, 0, 0, 0))
+        assertThatThrownBy(() -> new IngestResult(IngestResult.Status.PROCESSED, null, 0, 0, 0, 0, 0))
                 .isInstanceOf(IllegalArgumentException.class);
+        assertThatThrownBy(() -> new IngestResult(IngestResult.Status.STALE, null, 0, 0, 0, 0, -1))
+                .isInstanceOf(IllegalArgumentException.class);
+        assertThat(IngestResult.stale().status()).isEqualTo(IngestResult.Status.STALE);
     }
 
     @Test

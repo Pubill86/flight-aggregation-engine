@@ -4,12 +4,15 @@ import com.ota.flights.application.aggregation.AggregateFlightsService;
 import com.ota.flights.application.aggregation.ProviderFanOut;
 import com.ota.flights.application.cursor.CursorCodec;
 import com.ota.flights.application.fakes.FakeProvider;
+import com.ota.flights.application.fakes.ManualTime;
 import com.ota.flights.application.fakes.InMemoryFlightOfferRepository;
 import com.ota.flights.application.fakes.InMemoryIdempotency;
 import com.ota.flights.application.fakes.InMemoryProviderOfferRepository;
 import com.ota.flights.application.fakes.InMemorySearchCache;
 import com.ota.flights.application.fakes.Recorders;
 import com.ota.flights.application.ingestion.IdempotencySettings;
+import com.ota.flights.application.ingestion.QuoteFreshness;
+import com.ota.flights.application.fakes.InMemoryProviderSnapshots;
 import com.ota.flights.application.ingestion.IngestFlightsService;
 import com.ota.flights.application.job.AggregationJob;
 import com.ota.flights.application.job.JobStatus;
@@ -55,8 +58,9 @@ class ApplicationFlowTest {
         var idempotency = new InMemoryIdempotency();
         var cache = new InMemorySearchCache();
         var changes = new Recorders.Changes();
-        var ingest = new IngestFlightsService(aggregation(), providerOffers, flightOffers, idempotency.processed,
-                idempotency.guard, new Recorders.DirectUnitOfWork(), cache, changes, CLOCK, IdempotencySettings.defaults());
+        var ingest = new IngestFlightsService(aggregation(), providerOffers, flightOffers, new InMemoryProviderSnapshots(),
+                idempotency.processed, idempotency.guard, new Recorders.DirectUnitOfWork(), cache, changes, CLOCK,
+                IdempotencySettings.defaults(), QuoteFreshness.defaults());
 
         var publisher = new Recorders.Publisher();
         publisher.downstream = batch -> assertThat(ingest.ingest(batch).status()).isEqualTo(IngestResult.Status.PROCESSED);
@@ -68,7 +72,7 @@ class ApplicationFlowTest {
                 FakeProvider.answering(BETA, List.of(
                         offer(BETA, "B1", madBcn(), usd("100")))),          // 90 EUR: cheapest for IB3001
                 FakeProvider.failing(GAMMA, "HTTP 500")),
-                Duration.ofMillis(500)), jobs, publisher, jobs, Runnable::run, CLOCK, UUID::randomUUID);
+                Duration.ofMillis(500), new ManualTime(), new ManualTime()), jobs, publisher, jobs, Runnable::run, CLOCK, UUID::randomUUID);
         var search = new SearchFlightsService(flightOffers, cache, new CursorCodec(SECRET), EUR, CLOCK, Duration.ofSeconds(60));
 
         // warm the cache with a (stale-to-be) empty result: ingestion must evict it

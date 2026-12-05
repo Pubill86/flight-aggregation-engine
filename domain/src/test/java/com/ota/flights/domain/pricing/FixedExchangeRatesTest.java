@@ -63,4 +63,14 @@ class FixedExchangeRatesTest {
         assertThatThrownBy(() -> new CurrencyConverter(rates).convert(money("1", GBP), EUR))
                 .isInstanceOf(UnsupportedCurrencyException.class);
     }
+
+    @org.junit.jupiter.api.Test
+    @org.junit.jupiter.api.DisplayName("version: 0 by default, as configured otherwise, never negative; a snapshot keeps its source version")
+    void version() {
+        assertThat(rates.version()).isZero();
+        var v7 = new FixedExchangeRates(EUR, Map.of(USD, new BigDecimal("0.92")), 7);
+        assertThat(v7.version()).isEqualTo(7);
+        assertThat(com.ota.flights.domain.pricing.RatesSnapshot.of(v7).version()).isEqualTo(7);
+        assertThatThrownBy(() -> new FixedExchangeRates(EUR, Map.of(), -1)).isInstanceOf(IllegalArgumentException.class);
+    }
 }
