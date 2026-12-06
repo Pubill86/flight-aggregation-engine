@@ -162,8 +162,10 @@ deleting them.
    (event-id de-duplication).
 6. **Stuck jobs.** Job state changes are compare-and-set on the status:
    `AggregationJobRepository.saveIfUnfinished` succeeds only while the stored job is
-   `PENDING`/`RUNNING`. A sweeper fails jobs older than the fan-out
-   deadline + 60 s ("abandoned"). Whichever of the sweeper or the executor writes
+   `PENDING`/`RUNNING`. A sweeper fails jobs that are still unfinished after
+   the longest possible queue wait plus their own run plus 60 s ("abandoned"; 228 s
+   with 8 threads, a queue of 100 and the 12 s deadline). An executor whose RUNNING
+   write is refused stops without calling providers. Whichever of the sweeper or the executor writes
    first wins, and the other's write is ignored.
 
 ### Retention

@@ -12,7 +12,7 @@ store choices, resilience values and their trade-offs in one place:
 | Domain, application, infrastructure adapters, Kafka pipeline, mock providers (Phases 1–3) | Done; 499 tests at the Phase 3 gate (quorum #10), D3 quorum approved |
 | REST API with OpenAPI, SSE, DLQ replay endpoint (Phase 4) | Done; ADR-0008 accepted (#12); 544 backend tests; D3 Phase 4 gate approved (#13) |
 | React dashboard (Phase 4) | Done; 48 Vitest tests; checked against the running engine; D3 Phase 4 gate approved (#13) |
-| `docker compose up --build`, observability, k6 load tests (Phase 5) | Done; ADR-0009 accepted; D3 Phase 5 gate approved (#15). Since then: supported airport and carrier lists, REST error-contract fixes, 585 backend and 66 dashboard tests |
+| `docker compose up --build`, observability, k6 load tests (Phase 5) | Done; ADR-0009 accepted; D3 Phase 5 gate approved (#15). Since then: supported airport and carrier lists, REST error-contract and audit fixes, 594 backend and 66 dashboard tests |
 | Kubernetes manifests (Phase 6) | Not started; optional |
 
 ## Limitations
@@ -67,6 +67,36 @@ store choices, resilience values and their trade-offs in one place:
   created (N4).
 - **The provider contracts are assumptions.** No real mock services were supplied,
   so the [documented contracts](../docs/providers/README.md) are our own.
+
+### Backpressure
+No dedicated backpressure mechanism is added: it comes from how work enters and
+leaves the system.
+- **Pull-based consumption with manual acks.** Each `flight.raw` record is
+  processed on the listener thread (3 consumers, at most 50 records per poll) and
+  acknowledged only after its transaction commits. When PostgreSQL slows down, the
+  consumers poll less and the backlog waits as lag on Kafka's disk, not in memory.
+  There is no hand-off queue to fill, so no partition pausing is needed.
+- **Waits never cost the partitions.** A duplicate still in progress is answered
+  with `nack(1 s)`, which pauses the partition while polling continues. Error
+  back-offs (1 s doubling to 30 s) stay well below `max.poll.interval.ms` (5 min),
+  so a slow downstream never triggers a rebalance.
+- **Bounded admission at every entry point.**
+  - Aggregation jobs: 8 threads and a queue of 100; beyond that `POST
+    /aggregation/search` answers 503 `capacity-exhausted` with `Retry-After: 5`.
+    Jobs are the only producer of `flight.raw`, so this also bounds the producer
+    rate, without broker quotas.
+  - Provider calls: a bulkhead of 100 concurrent calls per provider with no
+    waiting, behind the circuit breaker.
+  - SSE: at most 1,000 streams per instance (503 beyond), and a bounded buffer of
+    100 events per stream; a client that falls behind is disconnected.
+- **Not added, by design:** partition pausing around an internal queue, broker
+  quotas, lag-driven 429s and single-flight search. The first three duplicate what
+  the points above already bound. Single-flight would reduce the burst of identical
+  searches on a popular route right after an eviction; cold searches already meet
+  the k6 targets at 1M rows, so it is left out.
+- **Limit: the outbox relay holds its transaction during the Kafka send** (up to
+  the 10 s send timeout). If Kafka slows down, the relay holds a PostgreSQL
+  connection meanwhile.
 
 ### HTTP API and live updates
 - **No authentication.** The API is open. The dead-letter replay endpoint is

@@ -18,18 +18,22 @@ public class InMemoryFlightOfferRepository implements FlightOfferRepository {
     public final Map<FlightOfferId, FlightOffer> rows = new LinkedHashMap<>();
     public int searchCalls;
     public int upsertCalls;
+    /** Runs inside {@link #search}, e.g. to simulate an ingestion committing while a search reads. */
+    public Runnable duringSearch = () -> { };
     public final Map<FlightOfferId, Long> ratesVersions = new LinkedHashMap<>();
 
     @Override
     public List<FlightOffer> search(SearchCriteria criteria, Instant departingAfter, int limit) {
         searchCalls++;
-        return rows.values().stream()
+        List<FlightOffer> found = rows.values().stream()
                 .filter(criteria::matches)
                 .filter(o -> o.itinerary().legs().getFirst().departure().toInstant().isAfter(departingAfter))
                 .filter(o -> criteria.cursor() == null || criteria.cursor().admits(o))
                 .sorted(criteria.sort().comparator())
                 .limit(limit)
                 .toList();
+        duringSearch.run();
+        return found;
     }
 
     @Override

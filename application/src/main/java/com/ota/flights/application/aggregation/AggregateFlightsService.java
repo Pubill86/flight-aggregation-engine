@@ -88,7 +88,9 @@ public final class AggregateFlightsService implements AggregateFlightsUseCase {
     private void run(AggregationJob pending) {
         AggregationJob running = pending.running();
         try {
-            record(running);
+            if (!record(running)) {
+                return; // already failed by the sweeper: offers ingested now would contradict the reported FAILED
+            }
             var request = running.request();
             FanOutResult result = fanOut.fetch(new ProviderQuery(request.origin(), request.destination(), request.departureDate()));
             List<ProviderOutcome> outcomes = publish(running, result);
@@ -139,13 +141,16 @@ public final class AggregateFlightsService implements AggregateFlightsUseCase {
     /**
      * Persists a state transition with compare-and-set (ADR-0005 rev 3, issue 6) and notifies subscribers. If the
      * abandoned-job sweeper already failed the job, this write is ignored and nobody is notified.
+     *
+     * @return whether the transition was stored
      */
-    private void record(AggregationJob job) {
+    private boolean record(AggregationJob job) {
         if (jobs.saveIfUnfinished(job)) {
             announce(job);
-        } else {
-            LOG.warning(() -> "job " + job.id() + " was already finished (abandoned?); ignoring transition to " + job.status());
+            return true;
         }
+        LOG.warning(() -> "job " + job.id() + " was already finished (abandoned?); ignoring transition to " + job.status());
+        return false;
     }
 
     /** Notifies subscribers; a notifier failure is logged and does not affect the job. */

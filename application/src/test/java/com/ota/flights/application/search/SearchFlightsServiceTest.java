@@ -7,6 +7,7 @@ import com.ota.flights.application.fakes.InMemorySearchCache;
 import com.ota.flights.application.port.in.InvalidRequestException;
 import com.ota.flights.application.port.in.SearchFlightsQuery;
 import com.ota.flights.application.port.in.SearchPage;
+import com.ota.flights.application.port.out.RouteKey;
 import com.ota.flights.domain.model.FlightOffer;
 import com.ota.flights.domain.model.FlightOfferId;
 import org.junit.jupiter.api.BeforeEach;
@@ -32,6 +33,7 @@ import static com.ota.flights.application.Fixtures.SECRET;
 import static com.ota.flights.application.Fixtures.T0;
 import static com.ota.flights.application.Fixtures.eur;
 import static com.ota.flights.application.Fixtures.madBcn;
+import static com.ota.flights.application.Fixtures.airport;
 import static com.ota.flights.application.Fixtures.madJfk;
 import static com.ota.flights.application.Fixtures.offer;
 import static com.ota.flights.application.Fixtures.priced;
@@ -331,6 +333,19 @@ class SearchFlightsServiceTest {
         }
 
         @Test
+        @DisplayName("a page read from the database before an eviction of its route is not cached after it")
+        void evictionDuringSearch() {
+            repository.duringSearch = () -> cache.evictRoutes(List.of(new RouteKey(airport("MAD"), airport("BCN"), DAY)));
+
+            service.search(madBcnQuery());
+
+            assertThat(cache.entries).as("the page may predate the ingestion that evicted it").isEmpty();
+            repository.duringSearch = () -> { };
+            service.search(madBcnQuery());
+            assertThat(cache.entries).as("the next search caches normally").hasSize(1);
+        }
+
+        @Test
         @DisplayName("different pages are different cache entries")
         void pagesAreSeparateEntries() {
             SearchPage first = service.search(madBcnQuery().withPageSize(5));
@@ -352,6 +367,15 @@ class SearchFlightsServiceTest {
             assertThat(service.search(madBcnQuery()).items()).isNotEmpty();
             assertThat(service.search(madBcnQuery()).fromCache()).isFalse();
         }
+
+        @Test
+        @DisplayName("after a failed cache read the page is served but not written: there is no version to guard it")
+        void noPutAfterFailedLookup() {
+            cache.lookupFails = true;
+
+            assertThat(service.search(madBcnQuery()).items()).isNotEmpty();
+            assertThat(cache.putCalls).isZero();
+        }
     }
 
     @Nested
@@ -369,6 +393,20 @@ class SearchFlightsServiceTest {
         @DisplayName("returns empty for an unknown id")
         void notFound() {
             assertThat(service.get(new FlightOfferId(UUID.randomUUID()))).isEmpty();
+        }
+
+        @Test
+        @DisplayName("returns empty for an offer whose first leg has departed, as search does")
+        void departed() {
+            FlightOffer atT0 = priced(offer(ALPHA, "DEP", madBcn("IB", "900", 0), eur("70")));
+            repository.add(atT0);
+            Clock atDeparture = Clock.fixed(T0.toInstant(), ZoneOffset.UTC);
+            Clock oneMinuteBefore = Clock.fixed(T0.minusMinutes(1).toInstant(), ZoneOffset.UTC);
+
+            assertThat(new SearchFlightsService(repository, cache, new CursorCodec(SECRET), EUR, oneMinuteBefore, TTL)
+                    .get(atT0.id())).as("still to depart").contains(atT0);
+            assertThat(new SearchFlightsService(repository, cache, new CursorCodec(SECRET), EUR, atDeparture, TTL)
+                    .get(atT0.id())).as("departing now counts as departed, as in search").isEmpty();
         }
     }
 }

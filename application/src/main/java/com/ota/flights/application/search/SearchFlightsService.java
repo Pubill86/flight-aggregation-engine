@@ -23,6 +23,7 @@ import com.ota.flights.domain.search.SortOrder;
 import java.math.BigDecimal;
 import java.time.Clock;
 import java.time.Duration;
+import java.time.Instant;
 import java.util.Currency;
 import java.util.LinkedHashMap;
 import java.util.List;
@@ -88,9 +89,9 @@ public final class SearchFlightsService implements SearchFlightsUseCase, GetFlig
         }
         String cacheKey = SearchCacheKeys.of(criteria, filterHash, query.cursor());
 
-        Optional<SearchPage> cached = cacheGet(cacheKey);
-        if (cached.isPresent()) {
-            return cached.get().asCached();
+        Optional<SearchCachePort.Lookup> lookup = cacheLookup(cacheKey);
+        if (lookup.isPresent() && lookup.get().page().isPresent()) {
+            return lookup.get().page().get().asCached();
         }
 
         List<FlightOffer> rows = repository.search(criteria, clock.instant(), criteria.pageSize() + 1);
@@ -99,13 +100,17 @@ public final class SearchFlightsService implements SearchFlightsUseCase, GetFlig
         String next = hasNext ? cursorCodec.encode(SearchCursor.after(items.getLast(), criteria.sort()), filterHash) : null;
 
         SearchPage page = new SearchPage(items, next, false);
-        cachePut(cacheKey, page);
+        // put under the version read before the database: if ingestion evicted the route meanwhile, the page is dropped
+        lookup.ifPresent(l -> cachePut(cacheKey, page, l.version()));
         return page;
     }
 
+    /** Returns the offer unless its first leg has departed: search excludes departed offers the same way. */
     @Override
     public Optional<FlightOffer> get(FlightOfferId id) {
-        return repository.findById(Objects.requireNonNull(id, "id"));
+        Instant now = clock.instant();
+        return repository.findById(Objects.requireNonNull(id, "id"))
+                .filter(o -> o.itinerary().legs().getFirst().departure().toInstant().isAfter(now));
     }
 
     private SearchCriteria toCriteria(SearchFlightsQuery q) {
@@ -175,18 +180,19 @@ public final class SearchFlightsService implements SearchFlightsUseCase, GetFlig
         }
     }
 
-    private Optional<SearchPage> cacheGet(String key) {
+    /** Empty when the cache is unavailable: the search is served from the database and not cached. */
+    private Optional<SearchCachePort.Lookup> cacheLookup(String key) {
         try {
-            return cache.get(key);
+            return Optional.of(cache.lookup(key));
         } catch (RuntimeException e) {
             LOG.log(Level.WARNING, "search cache unavailable, serving from the database", e);
             return Optional.empty();
         }
     }
 
-    private void cachePut(String key, SearchPage page) {
+    private void cachePut(String key, SearchPage page, long version) {
         try {
-            cache.put(key, page, cacheTtl);
+            cache.put(key, page, cacheTtl, version);
         } catch (RuntimeException e) {
             LOG.log(Level.WARNING, "search cache unavailable, result not cached", e);
         }

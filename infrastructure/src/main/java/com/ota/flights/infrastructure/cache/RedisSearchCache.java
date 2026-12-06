@@ -37,18 +37,28 @@ public class RedisSearchCache implements SearchCachePort {
     static final Duration GENERATION_TTL = Duration.ofDays(1);
     private static final Duration MAX_PAGE_TTL = GENERATION_TTL.dividedBy(2);
 
-    /** KEYS[1] generation counter, ARGV[1] logical key. Returns {physical key, value or false}. */
+    /**
+     * KEYS[1] generation counter, ARGV[1] logical key. Returns {physical key, generation, value}; the value is last
+     * because Redis truncates a Lua array at its first nil.
+     */
     private static final RedisScript<List> GET = RedisScript.of("""
-            local physical = ARGV[1] .. '#g' .. (redis.call('GET', KEYS[1]) or '0')
-            return {physical, redis.call('GET', physical)}""", List.class);
+            local generation = redis.call('GET', KEYS[1]) or '0'
+            local physical = ARGV[1] .. '#g' .. generation
+            return {physical, generation, redis.call('GET', physical)}""", List.class);
 
-    /** KEYS[1] generation counter, ARGV[1] logical key, ARGV[2] JSON, ARGV[3] page TTL ms, ARGV[4] counter TTL ms. */
+    /**
+     * KEYS[1] generation counter, ARGV[1] logical key, ARGV[2] JSON, ARGV[3] page TTL ms, ARGV[4] counter TTL ms,
+     * ARGV[5] generation seen by the lookup. Writes nothing (returns 0) if an eviction moved the generation since.
+     */
     private static final RedisScript<Long> PUT = RedisScript.of("""
             local generation = redis.call('GET', KEYS[1])
+            if (generation or '0') ~= ARGV[5] then
+              return 0
+            end
             if generation then
               redis.call('PEXPIRE', KEYS[1], ARGV[4])
             end
-            redis.call('SET', ARGV[1] .. '#g' .. (generation or '0'), ARGV[2], 'PX', ARGV[3])
+            redis.call('SET', ARGV[1] .. '#g' .. ARGV[5], ARGV[2], 'PX', ARGV[3])
             return 1""", Long.class);
 
     /** KEYS generation counters, ARGV[1] counter TTL ms. */
@@ -66,30 +76,33 @@ public class RedisSearchCache implements SearchCachePort {
     }
 
     @Override
-    public Optional<SearchPage> get(String key) {
+    public Lookup lookup(String key) {
         List<?> found = redis.execute(GET, List.of(generationKey(key)), key);
-        Object json = found == null || found.size() < 2 ? null : found.get(1);
-        if (!(json instanceof String text)) {
-            return Optional.empty();
+        if (found == null || found.size() < 2) {
+            throw new IllegalStateException("unexpected cache read result for " + key);
+        }
+        long generation = Long.parseLong(String.valueOf(found.get(1)));
+        if (found.size() < 3 || !(found.get(2) instanceof String text)) {
+            return new Lookup(Optional.empty(), generation);
         }
         try {
-            return Optional.of(JsonCodec.searchPage(text));
+            return new Lookup(Optional.of(JsonCodec.searchPage(text)), generation);
         } catch (MalformedMessageException e) {
             // e.g. written by an incompatible version during a rolling deploy: a miss, and drop it
             String physical = String.valueOf(found.get(0));
             LOG.log(Level.WARNING, "dropping unreadable cache entry " + physical, e);
             redis.unlink(physical);
-            return Optional.empty();
+            return new Lookup(Optional.empty(), generation);
         }
     }
 
     @Override
-    public void put(String key, SearchPage page, Duration ttl) {
+    public void put(String key, SearchPage page, Duration ttl, long version) {
         if (ttl == null || !ttl.isPositive() || ttl.compareTo(MAX_PAGE_TTL) > 0) {
             throw new IllegalArgumentException("page ttl must be positive and at most " + MAX_PAGE_TTL);
         }
         redis.execute(PUT, List.of(generationKey(key)), key, JsonCodec.searchPage(page),
-                String.valueOf(ttl.toMillis()), String.valueOf(GENERATION_TTL.toMillis()));
+                String.valueOf(ttl.toMillis()), String.valueOf(GENERATION_TTL.toMillis()), String.valueOf(version));
     }
 
     @Override

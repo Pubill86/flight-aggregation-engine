@@ -50,7 +50,7 @@ Revision 2 answers the round-1 findings:
 | Method and path | Calls | Success | Errors |
 |-----------------|-------|---------|--------|
 | `GET /api/v1/flights/search` | `SearchFlightsUseCase` | 200 `SearchPage` | 400 |
-| `GET /api/v1/flights/{offerId}` | `GetFlightOfferUseCase` | 200 `FlightOffer` | 400 (not a UUID), 404 |
+| `GET /api/v1/flights/{offerId}` | `GetFlightOfferUseCase` | 200 `FlightOffer` | 400 (not a UUID), 404 (unknown or departed) |
 | `POST /api/v1/aggregation/search` | `AggregateFlightsUseCase.start` | 202 `Job`, `Location: /api/v1/aggregation/{jobId}` | 400, 503 `capacity-exhausted` |
 | `GET /api/v1/aggregation/{jobId}` | `AggregateFlightsUseCase.status` | 200 `Job` | 400, 404 |
 | `GET /api/v1/aggregation/{jobId}/events` | status + job events | SSE `job` | 400, 404, 503 |

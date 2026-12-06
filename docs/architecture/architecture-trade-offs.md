@@ -40,7 +40,7 @@ it belongs.
 | `UnitOfWork.inTransaction(Supplier)` | READ COMMITTED is part of the contract | Reads after a group lock must see the previous holder's commit; REPEATABLE READ would bring back the lost update |
 | `ProviderOfferRepository` | `lockGroups`, then `*Locked` methods that delete by key, full predicate and locked group, returning the rows actually changed | Encodes the write invariant of ADR-0005: a row changes only under its group's lock. The method names make an unlocked write visible in review |
 | `AggregationJobRepository.saveIfUnfinished` | Compare-and-set on `PENDING/RUNNING` | The executor and the abandoned-job sweeper may both finish a job; the first write wins without a lock |
-| `SearchCachePort` | `get`, `put(key, page, ttl)`, `evictRoutes(routes)` | Eviction is expressed by route (business intent), not by key pattern, so the Redis adapter can use generation counters instead of `SCAN` |
+| `SearchCachePort` | `lookup(key)` (page and generation), `put(key, page, ttl, generation)`, `evictRoutes(routes)` | Eviction is expressed by route (business intent), not by key pattern, so the Redis adapter can use generation counters instead of `SCAN` |
 | `OfferChangeNotifier.offersChanged(causationId, changes)` | Called inside the ingestion transaction | The implementation writes outbox rows, so events can never contradict committed data |
 | `RatesVersionStore.raiseTo(version)` | Monotonic | An instance with an older configuration cannot undo a reprice |
 | `ListAirportsUseCase`, `ListCarriersUseCase` | One read-only method each; empty means unrestricted | Clients can check codes before a request; the server stays the authority |
@@ -119,7 +119,7 @@ PostgreSQL that serves searches.
 
 | Choice | Value | Benefit | Cost |
 |---|---|---|---|
-| Search cache, cache-aside | TTL 60 s | Cached search p95 7 ms at 1M rows | A page can be up to 60 s stale in the eviction race |
+| Search cache, cache-aside | TTL 60 s | Cached search p95 7 ms at 1M rows | A page read before an eviction is not cached (generation check at `put`); a page cached just before a commit is served until the eviction lands |
 | Eviction by generation counter per route prefix + wildcard | Counters live 1 day; pages at most 12 h | Eviction is O(changed routes), independent of key count; no `SCAN` | Every change drops all wildcard pages; counters must never be evicted |
 | Idempotency guard in front of `processed_event` | Reservation 5 min, completed 24 h | Duplicates rejected without a database round trip | Two layers to reason about |
 | Fail open | Command timeout 500 ms, connect 1 s | A Redis outage slows the engine but never stops it: searches go to PostgreSQL, ingestion relies on `processed_event` | Load shifts to PostgreSQL during the outage |
@@ -159,7 +159,7 @@ deadline`. A configuration that could start a retry the job will never wait for 
 | Mechanism | Value | Why | Trade-off |
 |---|---|---|---|
 | Aggregation executor | 8 threads, queue 100, abort policy | Bounded work; overload is explicit | Beyond the queue, `POST /aggregation/search` gets 503 `capacity-exhausted` |
-| Abandoned-job sweeper | Fails jobs older than deadline + 60 s (72 s) | A crashed instance never leaves a job `RUNNING` forever | A job slower than 72 s is failed |
+| Abandoned-job sweeper | Fails jobs unfinished 228 s after creation: the longest queue wait (13 rounds of 8 jobs at the 12 s deadline) + their own run + 60 s | A crashed instance never leaves a job `RUNNING` forever; a queued job is never failed while it waits | A job lost by a crash is reported only after 228 s |
 | Compare-and-set on job status | `saveIfUnfinished` | The sweeper and a late executor cannot overwrite each other | – |
 
 ### 4.3 Pipeline
@@ -177,7 +177,7 @@ deadline`. A configuration that could start a retry the job will never wait for 
 
 | Item | Value | Reasoning |
 |---|---|---|
-| Search page | 60 s (ADR range 30–120 s) | Bounds the eviction race; cache hit rate stays high on popular routes |
+| Search page | 60 s (ADR range 30–120 s) | Bounds staleness if an eviction is lost (Redis outage); cache hit rate stays high on popular routes |
 | Cache generation counter | 1 day; pages at most half of it | A counter that expired and restarted can never expose an old page |
 | Guard reservation | 5 min | Longer than the longest expected ingestion transaction |
 | Guard completed marker | 24 h | Covers redeliveries and short replays without a database read |

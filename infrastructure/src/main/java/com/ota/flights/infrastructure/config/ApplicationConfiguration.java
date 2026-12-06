@@ -103,6 +103,16 @@ public class ApplicationConfiguration {
 
     // --- use cases ----------------------------------------------------------------------------------------------
 
+    /**
+     * Returns how long after creation an unfinished job is failed as abandoned (ADR-0005 rev 3, issue 6). The sweeper
+     * measures from creation, so the window covers the longest queue wait (every queued job ahead running to the
+     * deadline, {@code threads} at a time), the job's own run, and a one-minute margin.
+     */
+    static Duration abandonedAfter(Duration deadline, int threads, int queue) {
+        long rounds = (queue + threads - 1) / threads + 1L;
+        return deadline.multipliedBy(rounds).plusSeconds(60);
+    }
+
     @Bean(destroyMethod = "shutdownNow")
     ThreadPoolExecutor aggregationExecutor(FlightsProperties p) {
         // Jobs log with the correlation id of the request that started them.
@@ -146,9 +156,9 @@ public class ApplicationConfiguration {
                                           SearchCachePort cache, OfferChangeNotifier notifier, Clock clock,
                                           FlightsProperties p, ProviderProperties pp) {
         MaintenanceSettings defaults = MaintenanceSettings.defaults();
-        // a job not finished one minute after the fan-out deadline is abandoned (ADR-0005 rev 3, issue 6)
         MaintenanceSettings settings = new MaintenanceSettings(defaults.pageSize(), defaults.maxPagesPerRun(),
-                pp.deadline().plusSeconds(60), defaults.processedRetention(), defaults.jobRetention());
+                abandonedAfter(pp.deadline(), p.aggregationThreads(), p.aggregationQueue()),
+                defaults.processedRetention(), defaults.jobRetention());
         return new MaintenanceService(aggregation, providerOffers, flightOffers, snapshots, processedEvents, jobs,
                 ratesVersions, rates, unitOfWork, cache, notifier, clock, new QuoteFreshness(p.quoteMaxAge()), settings,
                 UUID::randomUUID);

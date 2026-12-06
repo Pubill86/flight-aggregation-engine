@@ -31,10 +31,19 @@ public final class GammaCsvParser {
     static final String HEADER = "offer_id,base_price,currency,cabin,bags,refundable,segments";
     private static final Pattern LEG = Pattern.compile("([A-Z0-9]{2})(\\d{1,4}[A-Z]?):([A-Z]{3})-([A-Z]{3}):([^/]+)/(.+)");
 
+    /** The body limit of the buffered providers: a streamed answer is held in memory too, as parsed offers. */
+    static final long DEFAULT_MAX_BYTES = ProviderClients.MAX_BODY_BYTES;
+
     private final ProviderId provider;
+    private final long maxBytes;
 
     public GammaCsvParser(ProviderId provider) {
+        this(provider, DEFAULT_MAX_BYTES);
+    }
+
+    GammaCsvParser(ProviderId provider, long maxBytes) {
         this.provider = provider;
+        this.maxBytes = maxBytes;
     }
 
     public Stream stream(ProviderQuery query) {
@@ -52,12 +61,18 @@ public final class GammaCsvParser {
     public final class Stream {
         private final OfferCollector collector;
         private boolean headerSeen;
+        private long bytesRead;
 
         private Stream(ProviderQuery query) {
             this.collector = new OfferCollector(provider.value(), query);
         }
 
+        /** @throws ProviderProtocolException once the answer exceeds the size limit (a runaway stream) */
         public Stream accept(String rawLine) {
+            bytesRead += rawLine.length() + 1; // characters plus the line break: a lower bound of the bytes
+            if (bytesRead > maxBytes) {
+                throw new ProviderProtocolException(provider + " answered more than " + maxBytes + " bytes");
+            }
             String line = rawLine.strip();
             if (line.isEmpty()) {
                 return this;

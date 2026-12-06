@@ -21,21 +21,21 @@ public final class MeteredSearchCache implements SearchCachePort {
     }
 
     @Override
-    public Optional<SearchPage> get(String key) {
-        Optional<SearchPage> page;
+    public Lookup lookup(String key) {
+        Lookup lookup;
         try {
-            page = delegate.get(key);
+            lookup = delegate.lookup(key);
         } catch (RuntimeException e) {
             metrics.cacheLookup(FlightsMetrics.CacheResult.ERROR);
             throw e;
         }
-        metrics.cacheLookup(page.isPresent() ? FlightsMetrics.CacheResult.HIT : FlightsMetrics.CacheResult.MISS);
-        return page;
+        metrics.cacheLookup(lookup.page().isPresent() ? FlightsMetrics.CacheResult.HIT : FlightsMetrics.CacheResult.MISS);
+        return lookup;
     }
 
     @Override
-    public void put(String key, SearchPage page, Duration ttl) {
-        delegate.put(key, page, ttl);
+    public void put(String key, SearchPage page, Duration ttl, long version) {
+        delegate.put(key, page, ttl, version);
     }
 
     @Override

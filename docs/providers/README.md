@@ -95,3 +95,6 @@ G-55102,405.90,EUR,ECONOMY,0,N,IB3170:MAD-LHR:2027-01-15T08:00+01:00/2027-01-15T
 - `refundable`: `Y`/`N`.
 - ~1% of lines are deliberately **malformed** (wrong column count, unparsable price); the
   adapter must skip the line, count it, and keep the rest of the stream.
+- The adapter caps one answer at 16 Mi characters, the body limit of Alpha and Beta: a longer stream is a
+  protocol error (not retried), so a runaway answer cannot exhaust memory. Characters are counted, not bytes;
+  the CSV is ASCII, so the two agree.

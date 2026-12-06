@@ -155,5 +155,23 @@ class ProviderParsersTest {
         void noHeader(String body) {
             assertThatThrownBy(() -> parser.parse(body, MAD_JFK)).isInstanceOf(ProviderProtocolException.class);
         }
+
+        @Test
+        @DisplayName("the stream is capped like a buffered body: within the limit it is read, beyond it is a protocol error")
+        void sizeCap() {
+            int bodySize = ProviderPayloads.GAMMA.lines().mapToInt(l -> l.length() + 1).sum();
+            assertThat(new GammaCsvParser(ProviderClients.GAMMA, bodySize).parse(ProviderPayloads.GAMMA, MAD_JFK)
+                    .offers()).hasSize(2);
+
+            GammaCsvParser.Stream stream = new GammaCsvParser(ProviderClients.GAMMA, bodySize - 1).stream(MAD_JFK);
+            assertThatThrownBy(() -> ProviderPayloads.GAMMA.lines().forEach(stream::accept))
+                    .isInstanceOf(ProviderProtocolException.class).hasMessageContaining("more than");
+        }
+
+        @Test
+        @DisplayName("the default cap is the 16 MiB body limit of the buffered providers")
+        void defaultCap() {
+            assertThat(GammaCsvParser.DEFAULT_MAX_BYTES).isEqualTo(ProviderClients.MAX_BODY_BYTES);
+        }
     }
 }

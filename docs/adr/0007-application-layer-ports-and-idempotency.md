@@ -143,9 +143,12 @@ counter. `SCAN` would walk the whole keyspace, idempotency keys included, on eve
 Wildcard pages may contain any route, so every eviction drops them too. That is correct, but
 under load wildcard pages will rarely be warm; measure it in phase 5 (k6). Counters live 1 day
 after their last use, and pages at most half of that, so a restarted counter never exposes an
-old page. Remaining race: a search that read the database just before an eviction can cache
-its page under the new generation. This is bounded by the TTL, as before. Departed offers are
-excluded at query time (`departure > now`).
+old page. A search that read the database just before an eviction must not cache its page under the new
+generation: `SearchCachePort.lookup` returns the generation it read, and `put` writes only while that generation
+is still current (audit fix, quorum #18). Departed offers are excluded at query time (`departure > now`), by
+search and by `GET /flights/{offerId}`. The Lua scripts touch keys they do not declare (the
+`#g` page keys) and counters in different hash slots: they assume a single Redis node, as in Compose. Redis
+Cluster would need hash-tagged keys.
 
 ## Consequences
 - Every use case is unit-testable with in-memory fakes; no container needed.

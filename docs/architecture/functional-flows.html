@@ -100,7 +100,7 @@ footer{border-top:6px solid var(--teal);font-size:14px;color:var(--ink2)}
 <div class="figs">
 <div><b>3</b><span>providers: JSON, XML, CSV</span></div>
 <div><b>12 s</b><span>fan-out deadline per job</span></div>
-<div><b>10.5 s</b><span>worst-case provider call (5 s + 0.5 s + 5 s)</span></div>
+<div><b>11.5 s</b><span>worst-case provider call (5.5 s + 0.5 s + 5.5 s)</span></div>
 <div><b>6</b><span>partitions per Kafka topic</span></div>
 <div><b>16 MiB</b><span>size budget, body to record</span></div>
 <div><b>60 s</b><span>search cache TTL</span></div>
@@ -162,7 +162,7 @@ footer{border-top:6px solid var(--teal);font-size:14px;color:var(--ink2)}
 <li><code>start(origin, destination, date)</code> validates the request, saves a <b>PENDING</b> job in <code>aggregation_job</code> and returns at once. The work runs on a bounded <code>ThreadPoolExecutor</code>. When the pool is full, the job is recorded as FAILED with "capacity exhausted" instead of queueing without limit.</li>
 <li>The job turns <b>RUNNING</b>. <code>ProviderFanOut</code> calls every provider concurrently under one 12 s deadline, measured by an injected timer. A provider that misses the deadline is cancelled, and the cancellation reaches the socket: the Reactor subscription is disposed and the HTTP exchange aborts.</li>
 <li>Each <code>HttpFlightProvider</code> makes the call. Attempts are layered from the inside out:
-<ol><li>WebClient over a pooled Reactor Netty client: 1 s connect timeout, 16 MiB body cap.</li><li>5 s timeout per attempt.</li><li>One retry after 500 ms, only for timeouts, connection errors and 5xx answers. A 4xx answer is never retried.</li><li>Circuit breaker: opens at a 50 % failure rate over 20 calls, then waits 30 s.</li><li>Bulkhead: at most 100 concurrent calls, with zero wait.</li></ol></li>
+<ol><li>WebClient over a pooled Reactor Netty client: 1 s connect timeout, 16 MiB body cap.</li><li>5.5 s timeout per attempt.</li><li>One retry after 500 ms, only for timeouts, connection errors and 5xx answers. A 4xx answer is never retried.</li><li>Circuit breaker: opens at a 50 % failure rate over 20 calls, then waits 30 s.</li><li>Bulkhead: at most 100 concurrent calls, with zero wait.</li></ol></li>
 <li>The parsers turn each answer into domain offers:
 <ol><li>Alpha JSON is read with exact decimals.</li><li>Beta XML is read with a hardened DOM parser (no DOCTYPE, no external entities).</li><li>Gamma CSV is parsed line by line as the body streams in.</li></ol>
 A record that breaks a value-object rule, or belongs to another route, is <b>counted as malformed</b> and skipped. It never fails the whole answer.</li>
@@ -175,7 +175,7 @@ A record that breaks a value-object rule, or belongs to another route, is <b>cou
 <tbody>
 <tr><td>Asynchronous job</td><td>A client is not held for up to 12 s, and one slow provider cannot block the others.</td><td>Clients must poll the job or subscribe to SSE (Phase 4) to see the result.</td></tr>
 <tr><td>Resilience4j as reactive operators, not <code>@CircuitBreaker</code>/<code>@Retry</code> annotations</td><td>The order (timeout, then retry, then circuit breaker, then bulkhead) is explicit and the same for every provider. It works with WebClient and with cancellation, and it is tested without Spring AOP proxies.</td><td>A little more code than annotations. Settings are wired by hand from <code>flights.providers.*</code>.</td></tr>
-<tr><td>Time budget checked at startup</td><td>The worst case (5 s + 0.5 s + 5 s = 10.5 s) must fit the 12 s deadline. Invalid settings fail fast.</td><td>One retry only: a provider whose two attempts both time out has no third chance.</td></tr>
+<tr><td>Time budget checked at startup</td><td>The worst case (5.5 s + 0.5 s + 5.5 s = 11.5 s) must fit the 12 s deadline. Invalid settings fail fast.</td><td>One retry only: a provider whose two attempts both time out has no third chance.</td></tr>
 <tr><td>Bulkhead with zero wait</td><td>Under overload, a call fails immediately instead of queueing behind slow ones.</td><td>Bursts above 100 concurrent calls lose those providers' results for that job.</td></tr>
 <tr><td>Publish to Kafka instead of writing to the database</td><td>Fetching is decoupled from ingestion, bursts are absorbed, and every batch can be replayed.</td><td>Eventual consistency: results appear once the consumer has applied them.</td></tr>
 <tr><td>A batch is a provider's complete answer</td><td>Snapshot semantics: quotes missing from a newer batch can be withdrawn safely.</td><td>Large messages, hence the 16 MiB budget. A bigger answer fails loudly; it is never silently cut.</td></tr>
@@ -293,7 +293,7 @@ A record that breaks a value-object rule, or belongs to another route, is <b>cou
 <ol class="steps">
 <li><code>MaintenanceRunner</code> runs every 60 s, starting 10 s after startup. It takes a session advisory lock, so only one instance runs maintenance at a time. Each task is isolated: a failing task does not stop the others.</li>
 <li>The tasks:
-<ol><li><b>expireStaleQuotes</b>: deletes quotes older than the 6 h maximum quote age.</li><li><b>purgeDeparted</b>: deletes departed offers and old route snapshots.</li><li><b>repriceOutdatedGroups</b>: when the exchange-rate version changes, re-prices groups in resumable keyset pages. It runs on the first pass, then every 5 min.</li><li><b>failAbandonedJobs</b>: fails jobs still RUNNING after the deadline plus 60 s, with a compare-and-set.</li><li><b>purgeHousekeeping</b>: <code>processed_event</code> after 15 days, finished jobs after 7 days. Sent outbox rows are purged after 1 day by the runner itself.</li></ol></li>
+<ol><li><b>expireStaleQuotes</b>: deletes quotes older than the 6 h maximum quote age.</li><li><b>purgeDeparted</b>: deletes departed offers and old route snapshots.</li><li><b>repriceOutdatedGroups</b>: when the exchange-rate version changes, re-prices groups in resumable keyset pages. It runs on the first pass, then every 5 min.</li><li><b>failAbandonedJobs</b>: fails jobs still unfinished 228 s after creation (longest queue wait, their own run, plus 60 s), with a compare-and-set. An executor whose RUNNING write is refused stops.</li><li><b>purgeHousekeeping</b>: <code>processed_event</code> after 15 days, finished jobs after 7 days. Sent outbox rows are purged after 1 day by the runner itself.</li></ol></li>
 <li>Every write follows the same rules as ingestion: pages of 100 groups, group locks, the full predicate on deletes, changes written to the outbox, then the search cache evicted.</li>
 </ol>
 </div><div>
@@ -351,7 +351,7 @@ const B=[
 {f:'a',k:'ext',x:24,y:120,w:170,h:38,t:'Mock Alpha · JSON',l:[]},
 {f:'a',k:'ext',x:24,y:164,w:170,h:38,t:'Mock Beta · XML',l:[]},
 {f:'a',k:'ext',x:24,y:208,w:170,h:38,t:'Mock Gamma · CSV',l:[]},
-{f:'a',k:'',x:250,y:112,w:200,h:134,t:'Provider adapters',l:['WebClient, pooled','5 s timeout per attempt','1 retry after 500 ms','Circuit breaker, bulkhead','Malformed rows counted']},
+{f:'a',k:'',x:250,y:112,w:200,h:134,t:'Provider adapters',l:['WebClient, pooled','5.5 s timeout per attempt','1 retry after 500 ms','Circuit breaker, bulkhead','Malformed rows counted']},
 {f:'a',k:'',x:510,y:48,w:230,h:112,t:'AggregateFlightsService',l:['Async job, bounded pool','ProviderFanOut, 12 s deadline','Partial results kept','One batch per provider']},
 {f:'abe',k:'kafka',x:820,y:60,w:200,h:74,t:'flight.raw',l:['Key: route, 6 partitions','OfferBatch v1, 7 days']},
 {f:'e',k:'kafka',x:1060,y:60,w:190,h:74,t:'flight.raw.dlq',l:['Same partition, 14 days','Failure class, attempts']},

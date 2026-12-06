@@ -63,7 +63,10 @@ public final class ProviderClients {
                 (spec, q) -> spec.bodyToMono(String.class).defaultIfEmpty("").map(body -> parser.parse(body, q)));
     }
 
-    /** Gamma is consumed as a line stream: memory stays flat however long the answer is. */
+    /**
+     * Gamma is consumed as a line stream: no line is buffered beyond the codec limit, and the parsed answer is capped
+     * at the same size as a buffered body ({@link GammaCsvParser#DEFAULT_MAX_BYTES}).
+     */
     public static HttpFlightProvider gamma(WebClient.Builder builder, ProviderProperties p) {
         GammaCsvParser parser = new GammaCsvParser(GAMMA);
         return provider(GAMMA, p.gamma(), builder, p,

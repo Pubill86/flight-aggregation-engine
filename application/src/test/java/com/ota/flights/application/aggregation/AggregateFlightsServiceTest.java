@@ -247,10 +247,11 @@ class AggregateFlightsServiceTest {
     }
 
     @Test
-    @DisplayName("a job already failed by the abandoned-job sweeper is not overwritten by the late executor, nor announced")
+    @DisplayName("a job already failed by the abandoned-job sweeper is not overwritten, announced or run by the late executor")
     void sweeperWins() {
         List<Runnable> queued = new java.util.ArrayList<>();
-        var service = service(queued::add, alphaWithTwoOffers());
+        FakeProvider alpha = alphaWithTwoOffers();
+        var service = service(queued::add, alpha);
         AggregationJob job = service.start(REQUEST);
         jobs.save(job.fail("abandoned", CLOCK.instant())); // the sweeper got there first
         jobs.notified.clear();
@@ -259,6 +260,8 @@ class AggregateFlightsServiceTest {
 
         assertThat(service.status(job.id()).orElseThrow().status()).isEqualTo(JobStatus.FAILED);
         assertThat(jobs.notified).isEmpty();
+        assertThat(alpha.calls).as("a FAILED job must not call providers").isZero();
+        assertThat(publisher.batches).as("nor publish offers the client was told failed").isEmpty();
     }
 
     @Test

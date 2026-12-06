@@ -237,12 +237,12 @@ class TransactionalIngestionIT {
 
     private static final SearchCachePort NO_CACHE = new SearchCachePort() {
         @Override
-        public Optional<SearchPage> get(String key) {
-            return Optional.empty();
+        public Lookup lookup(String key) {
+            return new Lookup(Optional.empty(), 0);
         }
 
         @Override
-        public void put(String key, SearchPage page, Duration ttl) {
+        public void put(String key, SearchPage page, Duration ttl, long version) {
         }
 
         @Override

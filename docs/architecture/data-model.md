@@ -212,7 +212,7 @@ sequenceDiagram
 |---|---|---|
 | Expire quotes | `provider_offer` → `flight_offer`, `outbox_event` | Quotes older than 6 h or already departed are deleted, and their groups recomputed |
 | Reprice | `rates_version` → `flight_offer`, `outbox_event` | Groups priced with an older rates version are recomputed |
-| Fail abandoned jobs | `aggregation_job` | Jobs unfinished 72 s after creation become `FAILED` |
+| Fail abandoned jobs | `aggregation_job` | Jobs unfinished 228 s after creation (longest queue wait + run + 60 s) become `FAILED` |
 | Purge | `processed_event` (15 days), `aggregation_job` (finished, 7 days), `outbox_event` (sent, 1 day) | Bounded table growth |
 
 ## 4. Kafka

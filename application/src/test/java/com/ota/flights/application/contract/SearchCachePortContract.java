@@ -46,6 +46,23 @@ public abstract class SearchCachePortContract {
     }
 
     @Test
+    @DisplayName("a page computed before an eviction of its route is not stored after it (no stale page under the new generation)")
+    void putAfterEvictionIsDropped() {
+        SearchPage stale = new SearchPage(List.of(priced(offer(ALPHA, "OLD", madBcn(), eur("99")))), null, false);
+        SearchCachePort.Lookup miss = cache().lookup(key("BCN", null));
+        assertThat(miss.page()).isEmpty();
+
+        cache().evictRoutes(List.of(MAD_BCN)); // ingestion commits while the search reads the database
+        cache().put(key("BCN", null), stale, Duration.ofMinutes(1), miss.version());
+
+        assertThat(cache().get(key("BCN", null))).as("the stale page was discarded").isEmpty();
+        SearchCachePort.Lookup fresh = cache().lookup(key("BCN", null));
+        SearchPage current = new SearchPage(List.of(), null, false);
+        cache().put(key("BCN", null), current, Duration.ofMinutes(1), fresh.version());
+        assertThat(cache().get(key("BCN", null))).as("a page read after the eviction is stored").contains(current);
+    }
+
+    @Test
     @DisplayName("evicting a route drops all its pages and nothing else")
     void evictRoute() {
         SearchPage page = new SearchPage(List.of(), null, false);
