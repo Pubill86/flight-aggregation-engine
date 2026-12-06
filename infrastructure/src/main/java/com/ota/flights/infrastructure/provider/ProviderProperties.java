@@ -30,7 +30,8 @@ public record ProviderProperties(Duration deadline, Duration perAttemptTimeout, 
 
     public ProviderProperties {
         deadline = deadline == null ? Duration.ofSeconds(12) : deadline;
-        perAttemptTimeout = perAttemptTimeout == null ? Duration.ofSeconds(5) : perAttemptTimeout;
+        // 5.5 s: the slowest documented answer (5000 ms) plus overhead; 5.5 s × 2 + 0.5 s = 11.5 s ≤ 12 s (ADR-0007)
+        perAttemptTimeout = perAttemptTimeout == null ? Duration.ofMillis(5500) : perAttemptTimeout;
         maxAttempts = maxAttempts == null ? 2 : maxAttempts;
         retryBackoff = retryBackoff == null ? Duration.ofMillis(500) : retryBackoff;
         connectTimeout = connectTimeout == null ? Duration.ofSeconds(1) : connectTimeout;

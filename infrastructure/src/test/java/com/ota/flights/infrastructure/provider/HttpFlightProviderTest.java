@@ -153,6 +153,14 @@ class HttpFlightProviderTest {
             assertThat(new ProviderProperties(null, null, null, null, null, null, null, null, null, null, null, null)
                     .worstCaseCallDuration()).isLessThanOrEqualTo(Duration.ofSeconds(12));
         }
+
+        @Test
+        @DisplayName("the defaults leave room for overhead on an answer at the slowest documented latency (5000 ms)")
+        void defaultsCoverSlowestProvider() {
+            var defaults = new ProviderProperties(null, null, null, null, null, null, null, null, null, null, null, null);
+            assertThat(defaults.perAttemptTimeout()).isEqualTo(Duration.ofMillis(5500));
+            assertThat(defaults.worstCaseCallDuration()).isEqualTo(Duration.ofMillis(11500)); // 5.5 s × 2 + 0.5 s
+        }
     }
 
     @Nested

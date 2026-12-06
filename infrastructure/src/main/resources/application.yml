@@ -70,7 +70,7 @@ flights:
     admin-enabled: ${ADMIN_ENABLED:false}   # dead-letter replay has no authentication (ADR-0008)
   providers:
     deadline: 12s
-    per-attempt-timeout: 5s
+    per-attempt-timeout: 5500ms   # slowest documented answer (5000 ms) plus overhead; 5.5 s × 2 + 0.5 s ≤ deadline
     max-attempts: 2
     retry-backoff: 500ms
     alpha: ${MOCK_ALPHA_URL:http://localhost:8090}

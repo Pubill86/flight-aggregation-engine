@@ -109,12 +109,13 @@ and API contracts, with diagrams: [data-model.md](../docs/architecture/data-mode
   p95 53 ms at 160 searches/s); the Compose stack is a local topology with one
   broker and no replication.
 
-Details: [limitations-and-trade-offs.md](limitations-and-trade-offs.md).
+Details: [limitations-and-trade-offs.md](limitations-and-trade-offs.md). Reasoning behind the trade-offs, with
+configuration values: [architecture-trade-offs.md](../docs/architecture/architecture-trade-offs.md).
 
 ## Tests
 
 ```
-mvn -q verify    # 578 tests: unit tests, plus Testcontainers integration tests (Docker required)
+mvn -q verify    # 579 tests: unit tests, plus Testcontainers integration tests (Docker required)
 cd frontend && npm test   # 66 dashboard tests (Vitest, Testing Library)
 ```
 
