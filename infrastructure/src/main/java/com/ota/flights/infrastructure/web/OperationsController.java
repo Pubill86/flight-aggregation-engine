@@ -75,16 +75,16 @@ public class OperationsController {
         if (!errors.isEmpty()) {
             throw new InvalidRequestException(errors);
         }
-        String eventId;
+        DeadLetterReplayer.Replayed replayed;
         try {
-            eventId = active.replay(body.partition(), body.offset()).orElseThrow(() ->
+            replayed = active.replay(body.partition(), body.offset()).orElseThrow(() ->
                     new ApiExceptionHandler.NotFoundException("no dead letter at " + body.partition() + "@" + body.offset()));
         } catch (ApiExceptionHandler.NotFoundException e) {
             throw e;
         } catch (RuntimeException e) {
             throw new ApiExceptionHandler.UnavailableException("the dead letter could not be replayed, retry later", e);
         }
-        return ResponseEntity.accepted().body(new ReplayDto(body.partition(), body.offset(), eventId));
+        return ResponseEntity.accepted().body(new ReplayDto(body.partition(), body.offset(), replayed.eventId()));
     }
 
     static ProviderHealthDto health(String provider, CircuitBreaker breaker) {

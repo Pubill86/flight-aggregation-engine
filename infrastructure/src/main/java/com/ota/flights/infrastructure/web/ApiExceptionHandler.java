@@ -67,9 +67,36 @@ public class ApiExceptionHandler extends ResponseEntityExceptionHandler {
     protected ResponseEntity<Object> handleTypeMismatch(TypeMismatchException ex, HttpHeaders headers,
                                                         HttpStatusCode status, WebRequest request) {
         String field = ex instanceof MethodArgumentTypeMismatchException m ? m.getName() : ex.getPropertyName();
-        String expected = ex.getRequiredType() == null ? "a valid value" : ex.getRequiredType().getSimpleName();
         return ResponseEntity.badRequest()
-                .body(invalidRequest(Map.of(field == null ? "request" : field, "must be " + expected)));
+                .body(invalidRequest(Map.of(field == null ? "request" : field, expectation(ex.getRequiredType()))));
+    }
+
+    private static final java.util.Set<Class<?>> INTEGRAL = java.util.Set.of(Integer.class, int.class, Long.class,
+            long.class, Short.class, short.class, Byte.class, byte.class, java.math.BigInteger.class);
+
+    /** Describes the expected value in client terms; Java type names are not part of the API. */
+    static String expectation(Class<?> type) {
+        if (type == null) {
+            return "has an invalid value";
+        }
+        if (type == java.time.LocalDate.class) {
+            return "must be a date in YYYY-MM-DD format";
+        }
+        if (type == java.util.UUID.class) {
+            return "must be a UUID";
+        }
+        if (INTEGRAL.contains(type)) {
+            return "must be a whole number";
+        }
+        if (Number.class.isAssignableFrom(type)) {
+            return "must be a number";
+        }
+        if (type.isEnum()) {
+            // name(), not toString(): the converter accepts constant names
+            return "must be one of " + java.util.Arrays.stream(type.getEnumConstants()).map(c -> ((Enum<?>) c).name())
+                    .collect(java.util.stream.Collectors.joining(", "));
+        }
+        return "has an invalid value";
     }
 
     @Override

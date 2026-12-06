@@ -139,6 +139,9 @@ public final class SearchFlightsService implements SearchFlightsUseCase, GetFlig
                     "currency", "must be an ISO-4217 code", errors);
             if (currency != null && !currency.equals(sellingCurrency)) {
                 errors.put("currency", "prices are quoted in " + sellingCurrency + " only");
+            } else if (currency != null && q.maxPrice() == null) {
+                // currency only states the unit of maxPrice (ADR-0008); alone it would filter nothing
+                errors.put("currency", "only allowed with maxPrice");
             }
         }
         if (q.maxPrice() != null) {

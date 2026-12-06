@@ -121,15 +121,18 @@ class FlightsControllerTest {
         }
 
         @Test
-        @DisplayName("an unparsable date or number is 400 invalid-request naming the parameter")
+        @DisplayName("an unparsable date or number is 400 invalid-request naming the parameter, without Java type names")
         void unparsable() throws Exception {
             mvc.perform(get("/api/v1/flights/search").param("departureDate", "15/01/2027"))
                     .andExpect(status().isBadRequest())
                     .andExpect(jsonPath("$.type").value("/problems/invalid-request"))
-                    .andExpect(jsonPath("$.errors.departureDate").exists());
+                    .andExpect(jsonPath("$.errors.departureDate").value("must be a date in YYYY-MM-DD format"));
             mvc.perform(get("/api/v1/flights/search").param("pageSize", "many"))
                     .andExpect(status().isBadRequest())
-                    .andExpect(jsonPath("$.errors.pageSize").exists());
+                    .andExpect(jsonPath("$.errors.pageSize").value("must be a whole number"));
+            mvc.perform(get("/api/v1/flights/search").param("maxPrice", "cheap"))
+                    .andExpect(status().isBadRequest())
+                    .andExpect(jsonPath("$.errors.maxPrice").value("must be a number"));
         }
 
         @Test

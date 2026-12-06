@@ -119,6 +119,7 @@ public final class ApiModel {
                                     float slowCallRate, int bufferedCalls, int failedCalls) {
     }
 
+    /** {@code eventId} is null when the dead letter has no {@code x-event-id} header. */
     public record ReplayDto(int partition, long offset, String eventId) {
     }
 

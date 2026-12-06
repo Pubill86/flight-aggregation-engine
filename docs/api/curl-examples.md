@@ -118,7 +118,8 @@ curl -s "$B/api/v1/carriers"
 ```
 
 Dead-letter replay. Produce a dead letter by publishing a record the engine cannot decode, find its position, then
-replay it (a malformed record goes back to the DLQ):
+replay it (a malformed record goes back to the DLQ; the response's `eventId` is `null` because the probe has no
+`x-event-id` header):
 
 ```bash
 echo 'probe|{"not":"a batch"}' | MSYS_NO_PATHCONV=1 docker exec -i <kafka container> /opt/kafka/bin/kafka-console-producer.sh \
@@ -180,6 +181,8 @@ curl -s -X PUT "$M/admin/faults" -H 'Content-Type: application/json' \
 | `GET /api/v1/flights/search?carrier=ZZ` | 400, `"carrier": "is not a supported carrier"` |
 | `GET /api/v1/flights/search?maxPrice=300.125` or `maxPrice=1E%2B20` | 400 |
 | `GET /api/v1/flights/search?maxPrice=500&currency=USD` | 400 |
+| `GET /api/v1/flights/search?currency=EUR` (no `maxPrice`) | 400, `"currency": "only allowed with maxPrice"` |
+| `GET /api/v1/flights/search?departureDate=15/01/2027` | 400, `"departureDate": "must be a date in YYYY-MM-DD format"` |
 | `GET /api/v1/flights/search?cursor=junk` | 400 `invalid-cursor` |
 | `GET /api/v1/aggregation/not-a-uuid` | 400 |
 | `GET /api/v1/aggregation/00000000-0000-0000-0000-000000000000` | 404 |

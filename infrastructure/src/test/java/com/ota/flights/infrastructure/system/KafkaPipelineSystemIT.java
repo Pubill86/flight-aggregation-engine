@@ -223,7 +223,8 @@ class KafkaPipelineSystemIT {
         deadLetter.headers().add("kafka_dlt-exception-fqcn", "java.lang.IllegalStateException".getBytes(StandardCharsets.UTF_8));
         long offset = kafka.send(deadLetter).get(10, TimeUnit.SECONDS).getRecordMetadata().offset();
 
-        assertThat(replayer.replay(0, offset)).contains(lost.eventId().toString());
+        assertThat(replayer.replay(0, offset)).map(DeadLetterReplayer.Replayed::eventId)
+                .contains(lost.eventId().toString());
 
         await().atMost(Duration.ofSeconds(30)).until(() -> jdbc.queryForObject(
                 "SELECT count(*) FROM processed_event WHERE event_id = ?", Integer.class, lost.eventId()) == 1);

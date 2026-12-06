@@ -115,7 +115,7 @@ configuration values: [architecture-trade-offs.md](../docs/architecture/architec
 ## Tests
 
 ```
-mvn -q verify    # 579 tests: unit tests, plus Testcontainers integration tests (Docker required)
+mvn -q verify    # 585 tests: unit tests, plus Testcontainers integration tests (Docker required)
 cd frontend && npm test   # 66 dashboard tests (Vitest, Testing Library)
 ```
 

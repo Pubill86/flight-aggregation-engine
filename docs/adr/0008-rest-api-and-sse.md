@@ -68,7 +68,7 @@ Search parameters:
 | `origin`, `destination` | IATA airport code listed by `GET /api/v1/airports` (`flights.airports`; an empty list accepts any code); otherwise 400 "is not a supported airport". The same rule applies to `POST /api/v1/aggregation/search` |
 | `departureDate` | ISO date |
 | `maxPrice` | Decimal; positive, at most 1,000,000,000 and at most the selling currency's decimals (2 for EUR) |
-| `currency` | The selling currency; only allowed with `maxPrice` |
+| `currency` | The selling currency; only allowed with `maxPrice`, otherwise 400 "only allowed with maxPrice" |
 | `carrier` | IATA airline code listed by `GET /api/v1/carriers` (`flights.carriers`; an empty list accepts any code); otherwise 400 "is not a supported carrier" |
 | `sort` | `PRICE_ASC` (default) or `PRICE_DESC` |
 | `pageSize` | 1–100, default 20 |
@@ -79,7 +79,9 @@ endpoint and a reference-data table is not needed yet. The airport check applies
 carrier check to search; neither applies to the `/flights/changes` filters, which simply receive no events for an
 unsupported value.
 
-Unknown parameters are ignored. All validation errors are 400 `invalid-request`.
+Unknown parameters are ignored. All validation errors are 400 `invalid-request`. A value of the wrong type is
+described in client terms ("must be a number", "must be a whole number", "must be a date in YYYY-MM-DD format",
+"must be a UUID"), never by a Java type name.
 
 ### Representations
 Money is `{ "amount": "123.40", "currency": "EUR" }`. The amount is a plain
@@ -95,7 +97,7 @@ offset.
 | `Job.providers[]` | `provider`, `status` (`SUCCEEDED`, `FAILED`, `TIMED_OUT`), `offers`, `malformedRecords`, `latencyMs`, `errorCode` (`null`, `TIMEOUT` or `PROVIDER_ERROR`) |
 | `ProviderHealth` | `provider`, `circuitState` (`CLOSED`, `OPEN`, `HALF_OPEN`, …), `available` (false while `OPEN`), `failureRate`, `slowCallRate` (-1 until enough calls), `bufferedCalls`, `failedCalls`; the values are per instance |
 | `Replay` request | `{ "partition": int ≥ 0, "offset": long ≥ 0 }` |
-| `Replay` response | `{ partition, offset, eventId }` |
+| `Replay` response | `{ partition, offset, eventId }`; `eventId` is `null` when the record has no `x-event-id` header |
 | `Airports` | `airports[]`: supported IATA codes, sorted; empty when any code is accepted |
 | `Carriers` | `carriers[]`: supported IATA airline codes, sorted; empty when any code is accepted |
 

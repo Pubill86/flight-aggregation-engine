@@ -67,11 +67,23 @@ class OperationsControllerTest {
         @Test
         @DisplayName("replays one dead letter: 202 with its event id")
         void replays() throws Exception {
-            when(replayer.replay(2, 41L)).thenReturn(Optional.of("event-7"));
+            when(replayer.replay(2, 41L)).thenReturn(Optional.of(new DeadLetterReplayer.Replayed("event-7")));
             mvc(Optional.of(replayer)).perform(post("/api/v1/admin/dead-letters/replay")
                             .contentType(MediaType.APPLICATION_JSON).content("{\"partition\":2,\"offset\":41}"))
                     .andExpect(status().isAccepted())
                     .andExpect(jsonPath("$.eventId").value("event-7"));
+        }
+
+        @Test
+        @DisplayName("a dead letter without an event id header is replayed with eventId null, not an empty string")
+        void replaysWithoutEventId() throws Exception {
+            when(replayer.replay(2, 41L)).thenReturn(Optional.of(new DeadLetterReplayer.Replayed(null)));
+            mvc(Optional.of(replayer)).perform(post("/api/v1/admin/dead-letters/replay")
+                            .contentType(MediaType.APPLICATION_JSON).content("{\"partition\":2,\"offset\":41}"))
+                    .andExpect(status().isAccepted())
+                    // jsonPath treats a null value as absent: check the key is sent with null
+                    .andExpect(org.springframework.test.web.servlet.result.MockMvcResultMatchers.content()
+                            .string(org.hamcrest.Matchers.containsString("\"eventId\":null")));
         }
 
         @Test

@@ -122,6 +122,11 @@ class HttpApiSystemIT {
         assertThat(JsonPath.<Map<String, String>>read(carrier.body(), "$.errors"))
                 .containsExactly(Map.entry("carrier", "is not a supported carrier"));
 
+        HttpResponse<String> currencyOnly = get("/api/v1/flights/search?" + ROUTE + "&currency=EUR");
+        assertThat(currencyOnly.statusCode()).as("currency only qualifies maxPrice").isEqualTo(400);
+        assertThat(JsonPath.<Map<String, String>>read(currencyOnly.body(), "$.errors"))
+                .containsExactly(Map.entry("currency", "only allowed with maxPrice"));
+
         assertThat(get("/api/v1/aggregation/00000000-0000-0000-0000-000000000000").statusCode()).isEqualTo(404);
         assertThat(send("POST", "/api/v1/admin/dead-letters/replay", "{\"partition\":0,\"offset\":0}").statusCode())
                 .as("replay is disabled by default").isEqualTo(404);

@@ -12,7 +12,7 @@ store choices, resilience values and their trade-offs in one place:
 | Domain, application, infrastructure adapters, Kafka pipeline, mock providers (Phases 1–3) | Done; 499 tests at the Phase 3 gate (quorum #10), D3 quorum approved |
 | REST API with OpenAPI, SSE, DLQ replay endpoint (Phase 4) | Done; ADR-0008 accepted (#12); 544 backend tests; D3 Phase 4 gate approved (#13) |
 | React dashboard (Phase 4) | Done; 48 Vitest tests; checked against the running engine; D3 Phase 4 gate approved (#13) |
-| `docker compose up --build`, observability, k6 load tests (Phase 5) | Done; ADR-0009 accepted; D3 Phase 5 gate approved (#15). Since then: supported airport and carrier lists, 579 backend and 66 dashboard tests |
+| `docker compose up --build`, observability, k6 load tests (Phase 5) | Done; ADR-0009 accepted; D3 Phase 5 gate approved (#15). Since then: supported airport and carrier lists, REST error-contract fixes, 585 backend and 66 dashboard tests |
 | Kubernetes manifests (Phase 6) | Not started; optional |
 
 ## Limitations

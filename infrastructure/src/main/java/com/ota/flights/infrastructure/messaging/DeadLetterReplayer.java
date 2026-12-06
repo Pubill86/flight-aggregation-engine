@@ -39,8 +39,17 @@ public class DeadLetterReplayer {
         this.properties = Objects.requireNonNull(properties, "properties");
     }
 
-    /** @return the replayed record's event id header, or empty if there is no dead letter at that position */
-    public Optional<String> replay(int partition, long offset) {
+    /**
+     * A replayed dead letter.
+     *
+     * @param eventId the record's {@code x-event-id} header, or {@code null} if it has none (e.g. a record that was
+     *                never a valid batch)
+     */
+    public record Replayed(String eventId) {
+    }
+
+    /** @return the replayed record, or empty if there is no dead letter at that position */
+    public Optional<Replayed> replay(int partition, long offset) {
         Optional<ConsumerRecord<String, String>> deadLetter = read(partition, offset);
         if (deadLetter.isEmpty()) {
             return Optional.empty();
@@ -66,7 +75,7 @@ public class DeadLetterReplayer {
             }
             throw new IllegalStateException("could not replay dead letter " + partition + "@" + offset, e);
         }
-        return Optional.of(eventId == null ? "" : eventId);
+        return Optional.of(new Replayed(eventId));
     }
 
     private Optional<ConsumerRecord<String, String>> read(int partition, long offset) {

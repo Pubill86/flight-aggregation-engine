@@ -146,6 +146,18 @@ class SearchFlightsServiceTest {
         }
 
         @Test
+        @DisplayName("currency without max price is rejected: it only qualifies maxPrice (ADR-0008)")
+        void currencyWithoutMaxPrice() {
+            var query = new SearchFlightsQuery("MAD", "BCN", DAY, null, "EUR", null, null, null, null);
+            assertThatThrownBy(() -> service.search(query))
+                    .isInstanceOf(InvalidRequestException.class)
+                    .extracting(e -> ((InvalidRequestException) e).fieldErrors(), MAP)
+                    .containsExactly(java.util.Map.entry("currency", "only allowed with maxPrice"));
+            var withPrice = new SearchFlightsQuery("MAD", "BCN", DAY, new BigDecimal("100"), "eur", null, null, null, null);
+            assertThat(service.search(withPrice)).isNotNull();
+        }
+
+        @Test
         @DisplayName("max price with more decimals than the selling currency allows")
         void maxPriceTooPrecise() {
             var query = new SearchFlightsQuery("MAD", "BCN", DAY, new BigDecimal("50.125"), null, null, null, null, null);
@@ -191,7 +203,7 @@ class SearchFlightsServiceTest {
         @Test
         @DisplayName("lower-case codes and sort names are accepted")
         void lenientCase() {
-            var query = new SearchFlightsQuery("mad", "bcn", DAY, null, "eur", "ib", "price_desc", 5, null);
+            var query = new SearchFlightsQuery("mad", "bcn", DAY, new BigDecimal("100000"), "eur", "ib", "price_desc", 5, null);
             assertThat(service.search(query).items()).hasSize(5);
         }
     }
