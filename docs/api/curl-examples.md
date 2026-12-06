@@ -161,7 +161,7 @@ Fault injection (`errorRate` per attempt, latency in milliseconds):
 | `{"errorRate":0.0,"latencyMinMs":100,"latencyMaxMs":300}` | Every job `COMPLETED`. |
 | `{"errorRate":0.5,"latencyMinMs":100,"latencyMaxMs":300}` | Often `PARTIAL` (one retry per provider). |
 | `{"errorRate":1.0,"latencyMinMs":0,"latencyMaxMs":10}` | Every job `FAILED`; circuits open when at least 50% of the last 20 calls failed (10 minimum), for 30 s. |
-| `{"errorRate":0.0,"latencyMinMs":6000,"latencyMaxMs":6500}` | Both 5 s attempts time out: `PROVIDER_ERROR` after about 10.5 s. |
+| `{"errorRate":0.0,"latencyMinMs":6000,"latencyMaxMs":6500}` | Both 5.5 s attempts time out: `PROVIDER_ERROR` after about 11.5 s. |
 | `{"errorRate":0.10,"latencyMinMs":100,"latencyMaxMs":5000}` | Defaults. |
 
 ```bash

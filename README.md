@@ -144,5 +144,6 @@ curl "localhost:8080/api/v1/flights/search?origin=MAD&destination=JFK&departureD
 - [SOLUTION.md](delivery-files/SOLUTION.md): delivery summary — decisions, AI tools, data modeling and pagination, limitations.
 - [CLAUDE.md](CLAUDE.md): module rules and coding conventions.
 - [Design review](docs/architecture/design-review.md): differences from the specification, and the phase plan.
+- [Architecture trade-offs](docs/architecture/architecture-trade-offs.md): contracts and SOLID, Kafka/PostgreSQL/Redis, resilience settings and their values.
 - [ADRs](docs/adr/): architecture decisions.
 - [Performance tests](perf/README.md): targets, assumptions and measured results.
