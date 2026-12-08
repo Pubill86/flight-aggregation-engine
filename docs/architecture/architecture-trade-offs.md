@@ -30,7 +30,7 @@ it belongs.
 
 | Contract | Chosen properties | Why |
 |---|---|---|
-| `FlightProviderPort` | `id()`, `search(ProviderQuery) : CompletableFuture<ProviderResponse>`; cancelling the future must abort the HTTP call | The fan-out needs non-blocking calls and a deadline. A JDK future keeps Reactor inside the adapter (one concurrency model per layer). Cancellation is in the contract so a timed-out call releases its connection |
+| `FlightProviderPort` | `id()`, `search(ProviderQuery) : CompletableFuture<ProviderResponse>`; canceling the future must abort the HTTP call | The fan-out needs non-blocking calls and a deadline. A JDK future keeps Reactor inside the adapter (one concurrency model per layer). Cancellation is in the contract so a timed-out call releases its connection |
 | `ProviderResponse` | `offers` + `malformedRecords` count | Bad provider data is a business fact, not an exception: the job reports it and the batch still carries the valid offers |
 | `OfferBatch` (event payload) | `eventId`, `jobId`, `provider`, `route`, `correlationId`, `fetchedAt`, `offers`; every offer on `route`, of `provider` | The batch is one provider's **complete** answer for one route, which makes withdrawal and stale-batch rejection possible. `eventId` drives idempotency; `fetchedAt` drives the snapshot high-water mark |
 | `SearchFlightsQuery` | Raw strings and numbers, validated by the use case | All field errors are collected and returned in one 400, with the same messages for REST and any other caller |
@@ -151,7 +151,7 @@ deadline`. A configuration that could start a retry the job will never wait for 
 | Circuit breaker | 50 % failure rate, window 20 calls, minimum 10, open 30 s, 2 half-open probes | Opens only on a sustained failure, not on two bad calls; 30 s gives a restarting provider time | While open, a recovered provider is skipped until the probe |
 | Bulkhead | 100 concurrent calls per provider, no waiting | One slow provider cannot absorb all connections | Bursts beyond 100 fail that provider for the job |
 | Body cap | 16 MiB; Gamma streamed line by line | Memory stays bounded | A larger answer fails the provider |
-| Cancellation | Future cancelled at the deadline disposes the HTTP exchange | No work continues for an answer nobody waits for | – |
+| Cancellation | Future canceled at the deadline disposes the HTTP exchange | No work continues for an answer nobody waits for | – |
 | Partial results | `COMPLETED / PARTIAL / FAILED` per job, outcome per provider | The brief's "must not fail entirely if one provider drops out" | The client must handle `PARTIAL` |
 
 ### 4.2 Jobs and capacity

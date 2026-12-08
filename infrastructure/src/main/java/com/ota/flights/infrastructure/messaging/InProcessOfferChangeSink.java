@@ -8,7 +8,7 @@ import java.util.Objects;
 
 /**
  * In-process pipeline mode ({@code flights.pipeline.mode=in-process}): relayed changes become Spring
- * application events ({@link OfferChangedEvent}) for in-process subscribers such as the SSE broadcaster (phase 4).
+ * application events ({@link OfferChangedEvent}) for in-process subscribers such as {@code OfferChangeBroadcaster} (ADR-0008).
  */
 public class InProcessOfferChangeSink implements OfferChangeSink {
 

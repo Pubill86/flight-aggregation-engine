@@ -134,7 +134,7 @@ signature, an unknown version, a different sort or a different filter hash
 
 ### Search cache
 Cache-aside, key `search:v1:<origin|*>:<destination|*>:<date|*>:<filterHash>:<pageSize>:<cursor|first>`.
-After ingestion the affected routes' pages are evicted; the TTL (30–120 s) bounds
+After ingestion the affected routes' pages are evicted; the TTL (`flights.search-cache-ttl`, 60 s) bounds
 any staleness that remains.
 Phase 3 (Redis adapter): eviction is by **generation**, not by key scan. Each route prefix
 and the wildcard prefix has a counter `searchgen:v1:<prefix>`. Pages are stored under

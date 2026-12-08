@@ -18,7 +18,7 @@ public final class Airports {
             Map.entry("LAX", ZoneId.of("America/Los_Angeles")), Map.entry("DXB", ZoneId.of("Asia/Dubai")),
             Map.entry("GRU", ZoneId.of("America/Sao_Paulo")), Map.entry("MEX", ZoneId.of("America/Mexico_City")));
 
-    /** Connection hubs, with the carrier that operates out of each. */
+    /** Connection airports of the one-stop itineraries; a hub equal to the origin or destination is skipped. */
     static final List<String> HUBS = List.of("MAD", "LHR", "CDG", "FRA", "AMS", "LIS");
 
     private Airports() {

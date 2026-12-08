@@ -25,7 +25,7 @@ import static com.ota.flights.application.Fixtures.usd;
 import static org.assertj.core.api.Assertions.assertThat;
 
 /**
- * Behaviour every {@link ProviderOfferRepository} must have (ADR-0005 rev 3, ADR-0007). Extended by the
+ * Behavior every {@link ProviderOfferRepository} must have (ADR-0005 rev 3, ADR-0007). Extended by the
  * in-memory fake and by the PostgreSQL adapter's Testcontainers test, so both are held to the same rules.
  */
 public abstract class ProviderOfferRepositoryContract {

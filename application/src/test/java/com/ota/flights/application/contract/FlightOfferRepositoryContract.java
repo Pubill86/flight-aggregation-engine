@@ -30,7 +30,7 @@ import static com.ota.flights.application.Fixtures.offer;
 import static com.ota.flights.application.Fixtures.priced;
 import static org.assertj.core.api.Assertions.assertThat;
 
-/** Behaviour every {@link FlightOfferRepository} must have: the search read model (ADR-0004, ADR-0005 rev 3). */
+/** Behavior every {@link FlightOfferRepository} must have: the search read model (ADR-0004, ADR-0005 rev 3). */
 public abstract class FlightOfferRepositoryContract {
 
     private static final Instant BEFORE_ALL = T0.toInstant().minus(Duration.ofDays(1));

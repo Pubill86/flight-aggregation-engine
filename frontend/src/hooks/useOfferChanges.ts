@@ -11,9 +11,9 @@ export const REOPEN_MS = [3_000, 6_000, 12_000, 30_000] as const;
 
 /**
  * Follows live offer changes for a route over SSE. Delivery is at least once, so changes are de-duplicated by
- * {@code changeId}. The browser retries a dropped connection by itself, but not a refused one (any non-200
+ * `changeId`. The browser retries a dropped connection by itself, but not a refused one (any non-200
  * answer): the hook then reopens the stream after a growing delay. Changes missed while disconnected are not
- * replayed, so {@code onReconnect} lets the caller re-query after every reconnect.
+ * replayed, so `onReconnect` lets the caller re-query after every reconnect.
  */
 export function useOfferChanges(
   route: { origin: string; destination: string; departureDate: string } | null,

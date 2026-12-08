@@ -118,7 +118,7 @@ public final class AggregateFlightsService implements AggregateFlightsUseCase {
         result.outcomes().forEach(o -> outcomes.put(o.provider(), o));
         for (var entry : result.responses().entrySet()) {
             ProviderResponse response = entry.getValue();
-            // Adapters must drop off-route offers, so one adapter bug cannot fail the whole job
+            // Adapters drop off-route offers; filtering again here keeps one adapter bug from failing the whole job.
             var onRoute = response.offers().stream().filter(o -> RouteKey.of(o).equals(route)).toList();
             if (onRoute.size() != response.offers().size()) {
                 LOG.warning(() -> entry.getKey() + " returned " + (response.offers().size() - onRoute.size())

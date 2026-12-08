@@ -6,7 +6,7 @@ import org.springframework.context.ApplicationEventPublisher;
 
 import java.util.Objects;
 
-/** Job transitions as in-process events ({@link AggregationJobUpdatedEvent}), for the SSE endpoint of phase 4. */
+/** Job transitions as in-process events ({@link AggregationJobUpdatedEvent}), which feed the job SSE streams (ADR-0008). */
 public class ApplicationEventJobNotifier implements AggregationJobNotifier {
 
     private final ApplicationEventPublisher events;

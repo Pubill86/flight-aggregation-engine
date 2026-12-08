@@ -23,7 +23,7 @@ import java.util.function.LongSupplier;
 /**
  * Queries every provider concurrently and waits until all have answered or the overall deadline expires
  * (ADR-0007). One slow or failing provider never blocks or fails the others: it gets a FAILED or TIMED_OUT
- * outcome and its pending call is cancelled. Blocks the calling thread for at most the deadline.
+ * outcome and its pending call is canceled. Blocks the calling thread for at most the deadline.
  */
 public final class ProviderFanOut {
 

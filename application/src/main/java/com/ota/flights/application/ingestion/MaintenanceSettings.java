@@ -7,7 +7,8 @@ import java.util.Objects;
  * @param pageSize            groups or rows per transaction (kept small so locks are held well below the 5 s
  *                            ingestion {@code lock_timeout})
  * @param maxPagesPerRun      bound on one run; the next scheduled run continues
- * @param abandonedAfter      a job still unfinished this long after creation is failed (fan-out deadline + margin)
+ * @param abandonedAfter      a job still unfinished this long after creation is failed (longest queue wait, fan-out
+ *                            deadline and a margin; computed by the infrastructure)
  * @param processedRetention  how long processed-event records are kept (longer than Kafka and DLQ retention)
  * @param jobRetention        how long finished jobs are kept
  */

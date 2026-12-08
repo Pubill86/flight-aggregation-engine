@@ -53,7 +53,7 @@ AggregateFlightsService ─► adapters (normalize) ─► flight.raw  (key: rou
   |-------|----------|----------|
   | Non-retryable | deserialization error, unknown `schemaVersion`, `IllegalArgumentException`/`NullPointerException` from `OfferBatch` invariants | DLQ immediately |
   | Transient infrastructure | `TransientDataAccessException`, `lock_timeout`, deadlock, connection refused, Redis timeout | retry **without limit**, backoff 1 s doubling to 30 s; the partition waits (a database outage must not drain the topic into the DLQ) |
-  | Other | unexpected bug | 3 attempts (1 s, 2 s, 4 s), then DLQ |
+  | Other | unexpected bug | 3 retries (1 s, 2 s, 4 s), then DLQ |
 - **DLQ headers** (spec DLQ section): event id, provider id, correlation id,
   failure reason and exception class, attempt count, original topic/partition/offset,
   timestamp. Implemented as `x-event-id`, `x-provider`, `x-correlation-id`, `x-failure-class`,
@@ -224,10 +224,10 @@ lock hold times well below ingestion's 5 s `lock_timeout`.
 - One place, the ingestion transaction, decides what the read model contains.
 - Withdrawn and expired quotes disappear and cannot be resurrected. Stale prices
   are bounded at 6 h.
-- Unlimited transient retries can stall a partition while the cause persists:
-  phase 5 must alert on consumer lag per partition and on delivery-attempt counts.
-  The implementation must verify that long backoffs do not exceed
-  `max.poll.interval.ms` (Spring Kafka pauses the container for back-off).
+- Unlimited transient retries can stall a partition while the cause persists.
+  Consumer lag and retries are exported and charted (ADR-0009), but no alert
+  rules are defined. Back-offs must stay below `max.poll.interval.ms`; startup
+  rejects a back-off cap above 4 min.
 - A relay that takes over the outbox lock may re-publish a few rows: consumers
   de-duplicate by change id.
 - Open risk (phase 5): a broken provider answering HTTP 200 with an empty list

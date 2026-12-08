@@ -126,7 +126,7 @@ class AggregateFlightsServiceTest {
     }
 
     @Test
-    @DisplayName("every provider times out: FAILED, all outcomes TIMED_OUT, calls cancelled, nothing published")
+    @DisplayName("every provider times out: FAILED, all outcomes TIMED_OUT, calls canceled, nothing published")
     void allTimedOut() {
         FakeProvider alpha = FakeProvider.hanging(ALPHA);
         FakeProvider beta = FakeProvider.hanging(BETA);

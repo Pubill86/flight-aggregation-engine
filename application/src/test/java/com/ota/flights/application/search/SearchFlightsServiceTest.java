@@ -215,7 +215,7 @@ class SearchFlightsServiceTest {
     class Paging {
 
         @Test
-        @DisplayName("first page: cheapest first, page size honoured, next cursor present")
+        @DisplayName("first page: cheapest first, page size honored, next cursor present")
         void firstPage() {
             SearchPage page = service.search(madBcnQuery().withPageSize(10));
             assertThat(page.items()).hasSize(10);

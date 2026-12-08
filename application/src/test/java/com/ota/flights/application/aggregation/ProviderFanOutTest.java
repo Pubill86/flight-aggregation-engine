@@ -76,7 +76,7 @@ class ProviderFanOutTest {
     }
 
     @Test
-    @DisplayName("a provider that never answers is TIMED_OUT exactly at the deadline, its call is cancelled, others are kept")
+    @DisplayName("a provider that never answers is TIMED_OUT exactly at the deadline, its call is canceled, others are kept")
     void deadline() {
         FakeProvider slow = FakeProvider.hanging(GAMMA);
         var time = new ManualTime();

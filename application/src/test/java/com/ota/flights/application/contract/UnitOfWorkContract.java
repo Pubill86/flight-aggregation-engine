@@ -11,7 +11,7 @@ import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
 /**
- * Behaviour every {@link UnitOfWork} must have (ADR-0007). Subclasses provide a store to write a marker to;
+ * Behavior every {@link UnitOfWork} must have (ADR-0007). Subclasses provide a store to write a marker to;
  * stores that cannot roll back (the in-memory fake) skip the rollback rules.
  */
 public abstract class UnitOfWorkContract {

@@ -13,18 +13,18 @@ import java.util.concurrent.CountDownLatch;
 import java.util.concurrent.Executors;
 import java.util.concurrent.atomic.AtomicInteger;
 
-/** A scripted provider endpoint: each request takes the next scripted behaviour (the last one repeats). */
+/** A scripted provider endpoint: each request takes the next scripted behavior (the last one repeats). */
 public final class StubProviderServer implements AutoCloseable {
 
     @FunctionalInterface
-    public interface Behaviour {
+    public interface Behavior {
         void respond(HttpExchange exchange) throws Exception;
     }
 
     private final HttpServer server;
-    private final Queue<Behaviour> script = new ConcurrentLinkedQueue<>();
-    private final java.util.Map<String, Behaviour> routes = new java.util.concurrent.ConcurrentHashMap<>();
-    private volatile Behaviour last = ok("text/plain", "");
+    private final Queue<Behavior> script = new ConcurrentLinkedQueue<>();
+    private final java.util.Map<String, Behavior> routes = new java.util.concurrent.ConcurrentHashMap<>();
+    private volatile Behavior last = ok("text/plain", "");
     final AtomicInteger requests = new AtomicInteger();
     final CountDownLatch clientDisconnected = new CountDownLatch(1);
 
@@ -33,7 +33,7 @@ public final class StubProviderServer implements AutoCloseable {
         server.setExecutor(Executors.newVirtualThreadPerTaskExecutor());
         server.createContext("/", exchange -> {
             requests.incrementAndGet();
-            Behaviour next = routes.get(exchange.getRequestURI().getPath());
+            Behavior next = routes.get(exchange.getRequestURI().getPath());
             if (next == null) {
                 next = script.poll();
                 if (next != null) {
@@ -55,14 +55,14 @@ public final class StubProviderServer implements AutoCloseable {
         server.start();
     }
 
-    public StubProviderServer then(Behaviour behaviour) {
-        script.add(behaviour);
+    public StubProviderServer then(Behavior behavior) {
+        script.add(behavior);
         return this;
     }
 
-    /** Always answers {@code behaviour} on {@code path}, regardless of the script. */
-    public StubProviderServer route(String path, Behaviour behaviour) {
-        routes.put(path, behaviour);
+    /** Always answers {@code behavior} on {@code path}, regardless of the script. */
+    public StubProviderServer route(String path, Behavior behavior) {
+        routes.put(path, behavior);
         return this;
     }
 
@@ -70,7 +70,7 @@ public final class StubProviderServer implements AutoCloseable {
         return "http://127.0.0.1:" + server.getAddress().getPort();
     }
 
-    public static Behaviour ok(String contentType, String body) {
+    public static Behavior ok(String contentType, String body) {
         return exchange -> {
             byte[] bytes = body.getBytes(StandardCharsets.UTF_8);
             exchange.getResponseHeaders().add("Content-Type", contentType);
@@ -79,13 +79,13 @@ public final class StubProviderServer implements AutoCloseable {
         };
     }
 
-    public static Behaviour status(int code) {
+    public static Behavior status(int code) {
         return exchange -> {
             exchange.sendResponseHeaders(code, -1);
         };
     }
 
-    static Behaviour delay(long millis, Behaviour then) {
+    static Behavior delay(long millis, Behavior then) {
         return exchange -> {
             Thread.sleep(millis);
             then.respond(exchange);
@@ -93,7 +93,7 @@ public final class StubProviderServer implements AutoCloseable {
     }
 
     /** Chunked body written line by line, slowly; ends with an IOException when the client goes away. */
-    static Behaviour slowStream(String contentType, String firstLine, long pauseMillis) {
+    static Behavior slowStream(String contentType, String firstLine, long pauseMillis) {
         return exchange -> {
             exchange.getResponseHeaders().add("Content-Type", contentType);
             exchange.sendResponseHeaders(200, 0);

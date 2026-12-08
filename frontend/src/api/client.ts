@@ -45,7 +45,7 @@ async function request<T>(path: string, init?: RequestInit): Promise<T> {
   }
 }
 
-/** Every failure as an ApiError, so the UI can rely on {@code problem}. */
+/** Every failure as an ApiError, so the UI can rely on `problem`. */
 export function toApiError(e: unknown): ApiError {
   if (e instanceof ApiError) return e;
   return new ApiError(0, { title: 'Unexpected error', detail: e instanceof Error ? e.message : String(e) });

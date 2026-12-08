@@ -14,13 +14,13 @@ import java.util.function.Function;
 public final class FakeProvider implements FlightProviderPort {
 
     private final ProviderId id;
-    private final Function<ProviderQuery, CompletableFuture<ProviderResponse>> behaviour;
+    private final Function<ProviderQuery, CompletableFuture<ProviderResponse>> behavior;
     public CompletableFuture<ProviderResponse> lastFuture;
     public int calls;
 
-    private FakeProvider(ProviderId id, Function<ProviderQuery, CompletableFuture<ProviderResponse>> behaviour) {
+    private FakeProvider(ProviderId id, Function<ProviderQuery, CompletableFuture<ProviderResponse>> behavior) {
         this.id = id;
-        this.behaviour = behaviour;
+        this.behavior = behavior;
     }
 
     public static FakeProvider answering(ProviderId id, List<ProviderOffer> offers) {
@@ -53,7 +53,7 @@ public final class FakeProvider implements FlightProviderPort {
     @Override
     public CompletableFuture<ProviderResponse> search(ProviderQuery query) {
         calls++;
-        lastFuture = behaviour.apply(query);
+        lastFuture = behavior.apply(query);
         return lastFuture;
     }
 }

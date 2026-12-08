@@ -143,7 +143,7 @@ class PricingServiceTest {
         }
 
         @Test
-        @DisplayName("a configurable markup is honoured (0% and 12.5%)")
+        @DisplayName("a configurable markup is honored (0% and 12.5%)")
         void configurable() {
             PricingService zero = new PricingService(new PricingPolicy(EUR, BigDecimal.ZERO), rates);
             PricingService high = new PricingService(new PricingPolicy(EUR, new BigDecimal("0.125")), rates);

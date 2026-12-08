@@ -173,18 +173,18 @@ public class ApplicationConfiguration {
                 p.searchCacheTtl(), airports, carriers);
     }
 
-    /** Airports accepted as origin or destination (`flights.airports`); any other airport is rejected with 400. */
+    /** Airports accepted as origin or destination ({@code flights.airports}); any other airport is rejected with 400. */
     @Bean
     AirportCatalog airportCatalog(FlightsProperties p) {
         if (p.airports().isEmpty()) {
-            // An empty list (or a misspelt key) accepts any airport: say so, since validation is then off.
+            // An empty list (or a misspelled key) accepts any airport: say so, since validation is then off.
             java.util.logging.Logger.getLogger(ApplicationConfiguration.class.getName())
                     .warning("flights.airports is empty: any IATA airport code is accepted");
         }
         return AirportCatalog.of(p.airports());
     }
 
-    /** Carriers accepted as the search filter (`flights.carriers`); any other carrier is rejected with 400. */
+    /** Carriers accepted as the search filter ({@code flights.carriers}); any other carrier is rejected with 400. */
     @Bean
     CarrierCatalog carrierCatalog(FlightsProperties p) {
         if (p.carriers().isEmpty()) {

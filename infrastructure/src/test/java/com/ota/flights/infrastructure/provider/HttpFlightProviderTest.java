@@ -22,7 +22,7 @@ import static com.ota.flights.infrastructure.provider.StubProviderServer.status;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
-/** Adapter behaviour over real HTTP (Phase 3 entry criterion 4), against an in-JVM scripted server. */
+/** Adapter behavior over real HTTP (Phase 3 entry criterion 4), against an in-JVM scripted server. */
 @DisplayName("Provider HTTP adapters")
 class HttpFlightProviderTest {
 
@@ -168,7 +168,7 @@ class HttpFlightProviderTest {
     class Cancellation {
 
         @Test
-        @DisplayName("cancelling the call (fan-out deadline) aborts the HTTP exchange: the server sees the client go away")
+        @DisplayName("canceling the call (fan-out deadline) aborts the HTTP exchange: the server sees the client go away")
         void cancellationReachesHttp() throws Exception {
             server.then(slowStream("text/csv", GammaCsvParser.HEADER, 20));
             CompletableFuture<ProviderResponse> call =

@@ -22,7 +22,7 @@ import org.junit.jupiter.api.Nested;
  * The in-memory fakes used by every use-case test obey the same contracts as the real adapters (phase-3 entry
  * criterion #1), so use-case tests stay meaningful once the adapters replace them.
  */
-@DisplayName("In-memory fakes honour the port contracts")
+@DisplayName("In-memory fakes honor the port contracts")
 class InMemoryAdaptersContractTest {
 
     @Nested

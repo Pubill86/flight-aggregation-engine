@@ -30,7 +30,7 @@ import java.util.function.Function;
  * and I/O errors are retried up to {@code maxAttempts} with a fixed pause; 4xx answers and unusable bodies are not.
  * A circuit breaker fails fast while the provider keeps failing, and a bulkhead bounds concurrent calls.
  * <p>
- * Cancelling the returned future (the fan-out does so at its deadline) disposes the subscription, which aborts the
+ * Canceling the returned future (the fan-out does so at its deadline) disposes the subscription, which aborts the
  * HTTP exchange and closes its connection: no work continues for an answer nobody waits for.
  */
 public class HttpFlightProvider implements FlightProviderPort {
