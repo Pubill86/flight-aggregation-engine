@@ -1,12 +1,21 @@
 ---
 name: documentation-standards
-description: Project standards for JavaDoc, inline comments, README files, architecture documents and ADRs. Use whenever writing, reviewing or editing JavaDoc, code comments or Markdown documentation in this repository, including when implementing or reviewing code that adds or changes public APIs.
+description: Mandatory project-wide standards for all documentation, JavaDoc, TSDoc and code comments. Use whenever writing, reviewing or editing any of them anywhere in this repository (Java modules, frontend, docs/, delivery-files/, perf/, scripts, SQL migrations, YAML and other configuration, HTML documents), including when implementing or reviewing code that adds or changes public APIs.
 ---
 
 # Documentation standards
 
 Documentation in this project is concise, precise, consistent and useful to the
 developer reading it. When in doubt, write less.
+
+## Scope
+
+These standards are mandatory for the whole repository: every module, the
+`frontend`, `docs/`, `delivery-files/`, `perf/`, scripts, SQL migrations and
+configuration files. They cover Markdown and HTML documents, JavaDoc, TSDoc and
+comments in any language. The JavaDoc rules apply equally to TSDoc in the
+`frontend`. The inline-comment rules apply to comments in TypeScript, SQL, YAML,
+shell scripts and Dockerfiles.
 
 ## Core principles
 
@@ -134,7 +143,7 @@ counter++;
 ```
 
 Reference the ADR when a comment justifies an architectural decision, e.g.
-`// HALF_EVEN at the final step only (ADR-0003).` Do not leave commented-out
+`// HALF_UP at the final step only (ADR-0003).` Do not leave commented-out
 code or `TODO`s without an owner or issue.
 
 ## Markdown documentation

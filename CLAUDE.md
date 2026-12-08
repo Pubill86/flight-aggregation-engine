@@ -40,6 +40,10 @@ infrastructure  ──►  application  ──►  domain
   Inject `java.time.Clock`; never call `now()` without one.
 - Tests: JUnit Jupiter + AssertJ, `@DisplayName` in plain English, nested classes
   per rule.
+- Documentation: every document, JavaDoc, TSDoc and code comment in the project
+  (all modules, `frontend`, `docs/`, `delivery-files/`, `perf/`, scripts and
+  configuration files) follows the `documentation-standards` skill, whether
+  written, edited or reviewed.
 
 ## Commands
 ```
@@ -65,3 +69,24 @@ or a contract (ports, schema, events, REST API, provider contracts) must update
 the affected delivery files in the same change, following the
 `documentation-standards` skill. Add a row to the change log in
 `architecture-decisions-and-ai-tools.md` for each such change.
+
+## Restricted operations: mandatory user approval
+Claude Code MUST obtain explicit user approval before:
+- Modifying any database or applying migrations.
+- Modifying Redis data or configuration.
+- Creating, switching, merging, rebasing or deleting Git branches.
+- Creating or amending commits.
+- Pushing, force-pushing or modifying GitHub repository state.
+- Triggering deployments or releases.
+
+These restrictions apply regardless of permission mode or other autonomy settings.
+Read-only inspection and preparation are permitted. Approval for one operation does
+not authorize other operations.
+
+## Decision-making policy
+Follow `.claude/skills/decision-checkpoint/SKILL.md`.
+
+Consult the user before making critical, high-impact, irreversible or
+requirement-ambiguous decisions. Proceed autonomously with routine, low-risk
+implementation details. Do not silently make significant architectural, business,
+security, data or API decisions.
