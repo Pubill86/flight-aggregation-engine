@@ -9,3 +9,6 @@ node_modules/
 dist/
 .env
 .claude/settings.local.json
+
+# Claude Code hook state (pending files for the Stop hooks)
+.claude/hooks/state/

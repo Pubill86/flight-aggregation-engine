@@ -49,8 +49,8 @@ final class GroupReaggregator {
     /**
      * Adds the groups the {@code followed} quotes are stored in to {@code groups}, locks them, then (under lock)
      * re-reads where the followed quotes are and locks any new groups, repeating until the set is stable.
-     * Re-reading after locking closes the race in which another transaction moves one of those quotes between our
-     * read and our lock. Terminates because the set only grows and is bounded.
+     * Re-reading after locking closes the race in which another transaction moves one of those quotes between this
+     * method's read and its lock. Terminates because the set only grows and is bounded.
      */
     void lockUntilStable(Set<OfferGroupKey> groups, Collection<ProviderOfferKey> followed) {
         Set<OfferGroupKey> locked = new HashSet<>();

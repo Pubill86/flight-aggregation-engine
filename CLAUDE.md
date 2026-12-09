@@ -49,6 +49,7 @@ infrastructure  ──►  application  ──►  domain
 ```
 mvn -q verify                 # build + all tests
 mvn -pl domain test           # domain unit tests only
+mvn spotless:apply            # format Java with palantir-java-format (not run by the build)
 mvn -pl mock-providers spring-boot:run   # provider mocks on :8090
 mvn -pl infrastructure spring-boot:run -Dspring-boot.run.profiles=local   # the app (needs PostgreSQL, Redis, Kafka)
 cd frontend && npm test && npm run build   # dashboard tests and type-check (Node 22, or the node:22-alpine image)
@@ -90,3 +91,17 @@ Consult the user before making critical, high-impact, irreversible or
 requirement-ambiguous decisions. Proceed autonomously with routine, low-risk
 implementation details. Do not silently make significant architectural, business,
 security, data or API decisions.
+
+## Hooks
+`.claude/settings.json` runs these PowerShell scripts from `.claude/hooks/`:
+- `guard-sensitive-operations.ps1` (before Bash and PowerShell): asks the user
+  before the restricted operations above. A regex check: a command that only
+  mentions one in its text is asked about too.
+- `format-java.ps1` (after Edit and Write): formats the edited `.java` file with
+  Spotless, offline, and queues it for the Stop hooks.
+- `run-unit-tests.ps1` (on Stop): runs `mvn -o test -pl <changed modules> -am`;
+  a failure blocks the stop, at most 3 times in a row.
+- `check-java-docs.ps1` (on Stop): checks the comments of the changed Java files
+  against the mechanical rules of the `documentation-standards` skill.
+
+Java changed through Bash (sed, scripts) bypasses the formatter and both Stop hooks.
